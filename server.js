@@ -58,12 +58,14 @@ fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 // ---------- shop catalogue (single source of truth, server-side) ----------
 // Prices are in paise (₹1 = 100 paise).
+const PERK_DURATION_DAYS = 30;
+const PERK_DURATION_MS = PERK_DURATION_DAYS * 24 * 60 * 60 * 1000;
 const vipPriceOverride = Number(process.env.VIP_VOICE_PRICE_PAISE);
 const SHOP_ITEMS = {
-  custom_role_colour: { name: 'Custom Role Colour', amount: 4900, type: 'role', roleEnv: 'DISCORD_ROLE_CUSTOM_COLOUR' },
-  regulars_badge:     { name: "Regular's Badge",     amount: 9900, type: 'role', roleEnv: 'DISCORD_ROLE_REGULAR_BADGE' },
-  vip_voice_access:   { name: 'VIP Voice Access',     amount: Number.isFinite(vipPriceOverride) && vipPriceOverride >= 100 ? Math.round(vipPriceOverride) : 14900, type: 'role', roleEnv: 'DISCORD_ROLE_VIP_VOICE' },
-  pin_message:        { name: 'Pin a Message — 24hrs', amount: 2900, type: 'notify' },
+  custom_role_colour: { name: 'Legendary Package',     amount: 4900, type: 'role', roleEnv: 'DISCORD_ROLE_LEGENDARY', durationDays: PERK_DURATION_DAYS, protected: true },
+  regulars_badge:     { name: 'Godlike Regulars Pass', amount: 9900, type: 'role', roleEnv: 'DISCORD_ROLE_GODLIKE',   durationDays: PERK_DURATION_DAYS, protected: true },
+  vip_voice_access:   { name: 'VIP Voice Access',      amount: Number.isFinite(vipPriceOverride) && vipPriceOverride >= 100 ? Math.round(vipPriceOverride) : 14900, type: 'role', roleEnv: 'DISCORD_ROLE_VIP_VOICE' },
+  pin_message:        { name: 'Mythic',                amount: 2900, type: 'role', roleEnv: 'DISCORD_ROLE_MYTHIC',    durationDays: PERK_DURATION_DAYS, protected: true },
 };
 
 const YOUPI_API_URL = String(process.env.YOUPI_API_URL || '').trim().replace(/\/+$/, '');
@@ -324,6 +326,33 @@ discord.once('clientReady', () => {
   checkOrdersChannel();
   syncExclusiveGuildCommands().catch((err) => console.warn('Slash command sync failed:', err.message));
   ensureGuildCache().catch((err) => console.warn('Initial member cache warm failed:', err.message));
+  setTimeout(() => {
+    sweepExpiredAndUnauthorizedPerks().catch((err) => console.warn('Initial perk sweep failed:', err.message));
+  }, 5000);
+  setInterval(() => {
+    sweepExpiredAndUnauthorizedPerks().catch((err) => console.warn('Scheduled perk sweep failed:', err.message));
+  }, 5 * 60 * 1000);
+});
+
+discord.on('guildMemberUpdate', async (oldMember, newMember) => {
+  try {
+    const targetGuildId = getTargetGuildId();
+    if (!targetGuildId || newMember.guild.id !== targetGuildId) return;
+    const protectedRoleIds = getProtectedRoleIds();
+    if (protectedRoleIds.size === 0) return;
+
+    for (const roleId of protectedRoleIds) {
+      if (newMember.roles.cache.has(roleId) && !oldMember.roles.cache.has(roleId)) {
+        await enforceProtectedRoleForMember(
+          newMember,
+          roleId,
+          'Protected purchase-only perk: manual role assignment is not allowed'
+        );
+      }
+    }
+  } catch (err) {
+    console.error('guildMemberUpdate role guard error:', err.message);
+  }
 });
 
 discord.on('guildCreate', async (guild) => {
@@ -639,6 +668,117 @@ async function sendChannelNotice(channelId, text, { allowedUserIds = [], files }
   return true;
 }
 
+const pendingRoleGrants = new Set();
+
+function getProtectedRoleIds() {
+  const ids = new Set();
+  for (const item of Object.values(SHOP_ITEMS)) {
+    if (!item.protected || !item.roleEnv) continue;
+    const roleId = String(process.env[item.roleEnv] || '').trim();
+    if (roleId) ids.add(roleId);
+  }
+  return ids;
+}
+
+function getLatestActiveExpiryMs(discordUserId, roleId, orders = loadOrders(), nowMs = Date.now()) {
+  let latestMs = 0;
+  for (const order of Object.values(orders)) {
+    if (!order || order.discordUserId !== discordUserId) continue;
+    if (order.status !== 'fulfilled' || order.revokedAt || order.expired) continue;
+    const item = SHOP_ITEMS[order.itemId];
+    if (!item || item.type !== 'role') continue;
+    const itemRoleId = String(process.env[item.roleEnv] || '').trim();
+    if (itemRoleId !== roleId) continue;
+    if (item.durationDays) {
+      const expMs = order.expiresAt ? new Date(order.expiresAt).getTime() : 0;
+      if (Number.isFinite(expMs) && expMs > nowMs && expMs > latestMs) {
+        latestMs = expMs;
+      }
+    }
+  }
+  return latestMs;
+}
+
+function hasActivePurchasedRole(discordUserId, roleId, orders = loadOrders(), nowMs = Date.now()) {
+  for (const order of Object.values(orders)) {
+    if (!order || order.discordUserId !== discordUserId) continue;
+    if (order.status !== 'fulfilled' || order.revokedAt || order.expired) continue;
+    const item = SHOP_ITEMS[order.itemId];
+    if (!item || item.type !== 'role') continue;
+    const itemRoleId = String(process.env[item.roleEnv] || '').trim();
+    if (itemRoleId !== roleId) continue;
+    if (!item.durationDays) return true;
+    const expMs = order.expiresAt ? new Date(order.expiresAt).getTime() : 0;
+    if (Number.isFinite(expMs) && expMs > nowMs) return true;
+  }
+  return false;
+}
+
+async function enforceProtectedRoleForMember(member, roleId, reason) {
+  const grantKey = `${member.id}:${roleId}`;
+  if (pendingRoleGrants.has(grantKey)) return false;
+  if (hasActivePurchasedRole(member.id, roleId)) return false;
+  await member.roles.remove(roleId, reason);
+  console.log(`[role-guard] Removed unauthorized protected role ${roleId} from ${member.user?.tag || member.id}`);
+  return true;
+}
+
+async function sweepExpiredAndUnauthorizedPerks() {
+  if (!discord.isReady()) return;
+  const orders = loadOrders();
+  const nowMs = Date.now();
+  let dirty = false;
+
+  for (const [orderId, order] of Object.entries(orders)) {
+    if (!order || order.status !== 'fulfilled' || order.revokedAt || order.expired) continue;
+    const item = SHOP_ITEMS[order.itemId];
+    if (!item || item.type !== 'role' || !item.durationDays || !order.expiresAt) continue;
+    const expMs = new Date(order.expiresAt).getTime();
+    if (!Number.isFinite(expMs) || expMs > nowMs) continue;
+
+    orders[orderId] = {
+      ...order,
+      expired: true,
+      expiredAt: new Date(nowMs).toISOString(),
+    };
+    dirty = true;
+
+    const roleId = String(process.env[item.roleEnv] || '').trim();
+    if (roleId && !hasActivePurchasedRole(order.discordUserId, roleId, orders, nowMs)) {
+      try {
+        await revokeRole(order.discordUserId, roleId);
+        console.log(`[perk-expiry] Removed expired 30-day role ${roleId} (${item.name}) from ${order.discordUserId}`);
+      } catch (err) {
+        if (err?.code !== 10007 && err?.code !== 10011) {
+          console.warn(`[perk-expiry] Failed to remove role ${roleId} from ${order.discordUserId}:`, err.message);
+        }
+      }
+    }
+  }
+
+  if (dirty) saveOrders(orders);
+
+  const protectedRoleIds = getProtectedRoleIds();
+  if (protectedRoleIds.size === 0) return;
+  const guild = await getTargetGuild().catch(() => null);
+  if (!guild) return;
+
+  await guild.members.fetch().catch(() => {});
+  for (const member of guild.members.cache.values()) {
+    for (const roleId of protectedRoleIds) {
+      if (member.roles.cache.has(roleId)) {
+        await enforceProtectedRoleForMember(
+          member,
+          roleId,
+          'Protected purchase-only perk: no active purchase'
+        ).catch((err) => {
+          console.warn(`[role-guard] Failed removing role ${roleId} from ${member.id}:`, err.message);
+        });
+      }
+    }
+  }
+}
+
 /**
  * Announces the verified purchase in the role-assign channel first,
  * then grants the matching Discord role and saves order fulfillment state.
@@ -658,11 +798,24 @@ async function fulfillOrderPerks(order, { confirmedBy = 'auto', utr, verificatio
 
   let roleGrantError = null;
   let note = 'Order fulfilled.';
+  let expiresAt = null;
+  let grantKey = null;
+
   if (item && item.type === 'role') {
     const roleId = String(process.env[item.roleEnv] || '').trim();
+    if (roleId) {
+      grantKey = `${order.discordUserId}:${roleId}`;
+      pendingRoleGrants.add(grantKey);
+    }
     try {
       await grantRole(order.discordUserId, roleId);
-      note = 'Role & perks assigned.';
+      if (item.durationDays) {
+        const baseMs = Math.max(Date.now(), getLatestActiveExpiryMs(order.discordUserId, roleId));
+        expiresAt = new Date(baseMs + item.durationDays * 24 * 60 * 60 * 1000).toISOString();
+        note = `Role & perks assigned (${item.durationDays} days).`;
+      } else {
+        note = 'Role & perks assigned.';
+      }
     } catch (err) {
       roleGrantError = err.message;
       note = `Role assignment error: \`${err.message}\``;
@@ -670,18 +823,24 @@ async function fulfillOrderPerks(order, { confirmedBy = 'auto', utr, verificatio
     }
   }
 
-  const latest = loadOrders();
-  latest[order.orderId] = {
-    ...(latest[order.orderId] || order),
-    status: 'fulfilled',
-    fulfilledAt: latest[order.orderId]?.fulfilledAt || new Date().toISOString(),
-    confirmedBy,
-    confirmedAt: new Date().toISOString(),
-    ...(utr ? { utr } : {}),
-    ...(verification ? { verification } : {}),
-    ...(roleGrantError ? { roleGrantError } : { roleGrantError: null }),
-  };
-  saveOrders(latest);
+  try {
+    const latest = loadOrders();
+    const existing = latest[order.orderId] || order;
+    latest[order.orderId] = {
+      ...existing,
+      status: 'fulfilled',
+      fulfilledAt: existing?.fulfilledAt || new Date().toISOString(),
+      confirmedBy,
+      confirmedAt: new Date().toISOString(),
+      ...(expiresAt ? { expiresAt, expired: false } : {}),
+      ...(utr ? { utr } : {}),
+      ...(verification ? { verification } : {}),
+      ...(roleGrantError ? { roleGrantError } : { roleGrantError: null }),
+    };
+    saveOrders(latest);
+  } finally {
+    if (grantKey) pendingRoleGrants.delete(grantKey);
+  }
 
   return { roleGrantError, note };
 }
