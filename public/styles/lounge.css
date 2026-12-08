@@ -2524,6 +2524,30 @@ section[id], div[id] { scroll-margin-top: 76px; }
   color: var(--gold);
   margin-bottom: 4px;
 }
+.shop-row-main--with-icon {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 14px;
+}
+.shop-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.shop-perk-icon {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+  flex-shrink: 0;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.45));
+  transition: transform 0.25s var(--ease-editorial);
+}
+.shop-row-trigger:hover .shop-perk-icon,
+.shop-item.is-open .shop-perk-icon {
+  transform: scale(1.08);
+}
 .shop-ledger--grid .shop-row-price {
   flex-direction: column;
   align-items: flex-end;
