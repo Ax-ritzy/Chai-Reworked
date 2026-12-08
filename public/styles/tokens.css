@@ -1,0 +1,127 @@
+/* Chai Lounge — Dual-Brew Design Tokens: Black Tea (Default) & Tea with Milk (Light) */
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Black Tea / Roasted Assam Surface Ladder */
+  --bg: #110a06;
+  --bg-2: #191009;
+  --panel: #21150c;
+  --panel-alt: #2b1b0f;
+
+  /* Liquid Glass Translucent Surfaces */
+  --panel-glass: rgba(31, 19, 10, 0.56);
+  --panel-glass-strong: rgba(20, 12, 7, 0.78);
+  --panel-glass-pill: rgba(17, 10, 6, 0.54);
+  --panel-inset: rgba(14, 8, 5, 0.58);
+  --glass-border: rgba(244, 234, 216, 0.14);
+  --glass-highlight: rgba(255, 240, 214, 0.16);
+  --glass-blur: blur(12px) saturate(135%);
+  --panel-card: rgba(31, 19, 10, 0.78);
+
+  /* Paper & Ink Hierarchy */
+  --paper: #efe1c6;
+  --paper-ink: #241609;
+  --paper-muted: #7a522a;
+  --paper-rule: #a99872;
+  --ink: #f4ead8;
+  --ink-muted: #c8ad8d;
+  --ink-dim: #a48665;
+
+  /* Brand Accents */
+  --gold: #dfab3f;
+  --gold-bright: #efc05b;
+  --gold-dim: #a97f2c;
+  --gold-ink: #170d06;
+  --spice: #ca5324;
+  --spice-bright: #e46635;
+  --spice-dim: #8f3a19;
+  --ok: #6cd67e;
+
+  /* Aura & Spotlight */
+  --aura-1: rgba(223, 171, 63, 0.42);
+  --aura-2: rgba(202, 83, 36, 0.36);
+  --aura-3: rgba(239, 192, 91, 0.24);
+  --spotlight-rgb: 223, 171, 63;
+
+  /* Discord Semantic Tokens */
+  --discord: #5865f2;
+  --discord-hover: #4752c4;
+  --status-online: #5fd97a;
+  --status-idle: #e8b654;
+  --status-dnd: #e05c4d;
+
+  /* Borders & Radii */
+  --line: rgba(244, 234, 216, 0.12);
+  --line-strong: rgba(244, 234, 216, 0.25);
+  --line-gold: rgba(223, 171, 63, 0.44);
+
+  --radius-xs: 5px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+
+  /* Typography */
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Work Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  /* Elevation & Transitions */
+  --shadow-glass: inset 0 1px 0 var(--glass-highlight), 0 18px 36px -18px rgba(0, 0, 0, 0.68);
+  --shadow-card: 0 20px 42px -22px rgba(0, 0, 0, 0.62);
+  --shadow-modal: inset 0 1px 0 var(--glass-highlight), 0 28px 60px -18px rgba(0, 0, 0, 0.8);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Tea with Milk (Chai with Milk) Light Theme — Warm Condensed Milk & Assam Tea Crema (Never Stark White) */
+:root[data-theme="milk"] {
+  color-scheme: light;
+
+  --bg: #e7d3b4;
+  --bg-2: #dec59f;
+  --panel: #eedec2;
+  --panel-alt: #e3ccaa;
+
+  /* Frothy Milk-Tea Liquid Glass */
+  --panel-glass: rgba(245, 233, 212, 0.64);
+  --panel-glass-strong: rgba(242, 226, 199, 0.86);
+  --panel-glass-pill: rgba(235, 216, 185, 0.68);
+  --panel-inset: rgba(214, 186, 146, 0.45);
+  --glass-border: rgba(58, 32, 13, 0.16);
+  --glass-highlight: rgba(255, 248, 234, 0.72);
+  --glass-blur: blur(12px) saturate(130%);
+  --panel-card: rgba(244, 230, 206, 0.86);
+
+  /* Roasted Tea-Leaf Contrast & Inverted Collector Receipts */
+  --paper: #231409;
+  --paper-ink: #f3e6cf;
+  --paper-muted: #d7a657;
+  --paper-rule: rgba(243, 230, 207, 0.28);
+  --ink: #221208;
+  --ink-muted: #54341e;
+  --ink-dim: #754e32;
+
+  /* Burnt Jaggery & Spiced Terracotta */
+  --gold: #9e5d0c;
+  --gold-bright: #b86f11;
+  --gold-dim: #7c4708;
+  --gold-ink: #faf0de;
+  --spice: #b54017;
+  --spice-bright: #c94b1e;
+  --spice-dim: #842b0c;
+  --ok: #2d7a3e;
+
+  /* Warm Milk-Foam & Caramel Swirl Aura */
+  --aura-1: rgba(255, 246, 229, 0.82);
+  --aura-2: rgba(198, 128, 56, 0.28);
+  --aura-3: rgba(181, 64, 23, 0.16);
+  --spotlight-rgb: 181, 64, 23;
+
+  --line: rgba(34, 18, 8, 0.14);
+  --line-strong: rgba(34, 18, 8, 0.26);
+  --line-gold: rgba(158, 93, 12, 0.45);
+
+  --shadow-glass: inset 0 1px 0 var(--glass-highlight), 0 18px 40px -20px rgba(72, 40, 15, 0.22);
+  --shadow-card: 0 18px 40px -20px rgba(72, 40, 15, 0.24);
+  --shadow-modal: inset 0 1px 0 var(--glass-highlight), 0 28px 64px -18px rgba(52, 28, 10, 0.34);
+}

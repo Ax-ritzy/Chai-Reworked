@@ -1,0 +1,237 @@
+/* THE CHAI RITUAL · 3-Second Cinematic Opener (Non-Blocking, GPU-Composited) */
+
+html.is-ritual-active main .hero-display,
+html.is-ritual-active main .hero-portrait,
+html.is-ritual-active main .hero-floor,
+html.is-ritual-active main .hero-meta-bar,
+html.is-ritual-active .masthead {
+  opacity: 0;
+}
+
+.ritual-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+}
+.ritual-overlay[hidden] {
+  display: none;
+}
+
+.ritual-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #080402;
+  opacity: 1;
+  will-change: opacity;
+}
+
+.ritual-camera-stage {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+/* Full-bleed edge-to-edge stage so the pour enters from the very top edge (y=0) without a visible box or cutoff */
+.ritual-video-stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: start center;
+  overflow: hidden;
+  border-radius: 0;
+  will-change: transform, opacity;
+}
+
+.ritual-video {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  object-position: 50% 0%;
+  mix-blend-mode: normal;
+  filter: contrast(1.06) brightness(0.96) saturate(1.05);
+  mask-image: none;
+  -webkit-mask-image: none;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Keep the top-center pour unmasked; gently feather only the outer side and bottom edges into #080402 */
+.ritual-video-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(to top, rgba(8, 4, 2, 0.72) 0%, transparent 22%),
+    radial-gradient(ellipse 96% 88% at 50% 38%, transparent 66%, rgba(8, 4, 2, 0.45) 100%);
+}
+
+/* Exact 896:1200 (0.74667) visual aspect ratio matching hero-kettle.jpg */
+.ritual-rig {
+  position: relative;
+  width: min(74vw, 370px);
+  aspect-ratio: 896 / 1200;
+  transform-origin: center center;
+  will-change: transform, opacity;
+}
+
+.ritual-layer {
+  position: absolute;
+  display: block;
+  pointer-events: none;
+  user-select: none;
+}
+
+.ritual-kulhad {
+  left: 0;
+  top: 55%;
+  width: 100%;
+  height: 45%;
+  object-fit: cover;
+  mix-blend-mode: lighten;
+  opacity: 0;
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 18%, #000 88%, transparent 100%);
+  will-change: opacity, transform;
+}
+
+.ritual-kettle {
+  left: 47.321%;
+  top: 0;
+  width: 52.679%;
+  height: 52.222%;
+  object-fit: cover;
+  mix-blend-mode: lighten;
+  transform-origin: 70% 42%;
+  opacity: 0;
+  mask-image: radial-gradient(ellipse 88% 88% at 64% 48%, #000 58%, transparent 98%);
+  -webkit-mask-image: radial-gradient(ellipse 88% 88% at 64% 48%, #000 58%, transparent 98%);
+  will-change: transform, opacity;
+}
+
+.ritual-fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.ritual-hero-match {
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 45%;
+  opacity: 0;
+  mix-blend-mode: lighten;
+  mask-image: radial-gradient(ellipse 90% 92% at 50% 50%, #000 56%, transparent 99%);
+  -webkit-mask-image: radial-gradient(ellipse 90% 92% at 50% 50%, #000 56%, transparent 99%);
+  will-change: opacity;
+}
+
+.ritual-type {
+  position: fixed;
+  left: 50%;
+  top: clamp(7%, 10vh, 14%);
+  transform: translate3d(-50%, 0, 0);
+  z-index: 98;
+  width: min(92vw, 760px);
+  padding: 18px 20px 26px;
+  text-align: center;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  background: radial-gradient(ellipse 76% 80% at 50% 45%, rgba(14, 8, 4, 0.82) 0%, rgba(14, 8, 4, 0) 76%);
+  opacity: 0;
+  will-change: opacity, transform;
+}
+
+.ritual-wordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.ritual-steam-rule {
+  width: 72px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #dfab3f, transparent);
+  transform-origin: center;
+  will-change: transform, opacity;
+}
+
+.ritual-brand {
+  font-family: "Fraunces", Georgia, serif;
+  font-style: italic;
+  font-weight: 700;
+  font-size: clamp(44px, 6.8vw, 72px);
+  line-height: 0.92;
+  letter-spacing: -0.03em;
+  color: #f3e6cf;
+  text-shadow: 0 10px 36px rgba(223, 171, 63, 0.25);
+}
+
+.ritual-sub-tag {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-size: 10px;
+  letter-spacing: 0.24em;
+  text-transform: uppercase;
+  color: #c8ad8c;
+}
+
+.ritual-headline {
+  margin: 2px 0 0;
+  font-family: "Fraunces", Georgia, serif;
+  font-size: clamp(20px, 2.8vw, 30px);
+  line-height: 1.14;
+  letter-spacing: -0.015em;
+  color: #f3e6cf;
+  text-shadow: 0 4px 24px rgba(8, 4, 2, 0.9);
+}
+.ritual-headline span { display: block; }
+.ritual-headline-gold {
+  font-weight: 700;
+  color: #dfab3f;
+}
+
+@media (max-aspect-ratio: 1/1) {
+  .ritual-video-stage {
+    inset: 0 0 auto 0;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    max-height: 100%;
+  }
+  .ritual-video {
+    mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 72%, transparent 100%);
+  }
+}
+
+@media (max-width: 640px) {
+  .ritual-rig {
+    width: min(78vw, 286px);
+  }
+  .ritual-type {
+    top: 7%;
+    gap: 7px;
+  }
+  .ritual-headline {
+    font-size: clamp(18px, 5.2vw, 23px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ritual-overlay { display: none !important; }
+}

@@ -1,0 +1,12 @@
+.env
+node_modules/
+orders.json
+users.json
+sessions.json
+attempts.json
+visitors.json
+shop-config.json
+uploads/
+youpi-pg/
+.ocr-cache/
+eng.traineddata*

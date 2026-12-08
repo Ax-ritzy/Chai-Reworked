@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chai — our Discord server for late-night talk</title>
+<script src="public/js/theme.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Work+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="public/styles/tokens.css">
+<link rel="stylesheet" href="public/styles/base.css">
+<link rel="stylesheet" href="public/styles/lounge.css">
+</head>
+<body id="top">
+<script>
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+  window.scrollTo(0, 0);
+</script>
+
+<div class="ambient-canvas" aria-hidden="true">
+  <div class="aura-orb aura-orb--amber"></div>
+  <div class="aura-orb aura-orb--spice"></div>
+  <div class="aura-orb aura-orb--hearth"></div>
+</div>
+
+<a class="skip-link" href="#mainContent">Skip to content</a>
+
+<header class="nav">
+  <div class="nav-inner">
+    <a class="brand" href="#top" aria-label="Chai Lounge home">
+      <svg class="cup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+        <path d="M3 8h14v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V8Z"/>
+        <path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/>
+        <path d="M6 3.5c.6 1 .6 1.6 0 2.6M10 3.5c.6 1 .6 1.6 0 2.6"/>
+      </svg>
+      <span>chai</span>
+    </a>
+
+    <nav class="nav-links" aria-label="Primary">
+      <a href="#brewing">Lounge &amp; Rooms</a>
+      <a href="#menu">Who's Online</a>
+      <a href="#shop">Shop</a>
+      <a href="#notes">Notes</a>
+    </nav>
+
+    <div class="nav-right">
+      <button class="brew-switch" id="navThemeSwitch" type="button" aria-pressed="false" aria-label="Switch theme">
+        <span class="brew-switch-thumb" aria-hidden="true"></span>
+        <span class="brew-switch-opt" data-mode="dark"><i data-lucide="moon" aria-hidden="true"></i><span class="brew-switch-label">Black Tea</span></span>
+        <span class="brew-switch-opt" data-mode="milk"><i data-lucide="cup-soda" aria-hidden="true"></i><span class="brew-switch-label">Milk Chai</span></span>
+      </button>
+      <button class="nav-discord" id="navAuth" type="button"></button>
+      <a class="nav-cta nav-cta-desktop" href="https://discord.gg/U5NhJ76Rxc" target="_blank" rel="noopener">Get a Token</a>
+      <button class="nav-toggle" id="navToggle" type="button" aria-expanded="false" aria-controls="mobileDrawer" aria-label="Open navigation menu">
+        <i data-lucide="menu" aria-hidden="true"></i>
+      </button>
+    </div>
+  </div>
+
+  <div class="mobile-drawer" id="mobileDrawer">
+    <nav class="mobile-drawer-links" aria-label="Mobile Navigation">
+      <a href="#brewing"><span>Lounge &amp; Rooms</span><i data-lucide="arrow-right" aria-hidden="true"></i></a>
+      <a href="#menu"><span>Who's Online</span><i data-lucide="arrow-right" aria-hidden="true"></i></a>
+      <a href="#shop"><span>Shop Perks</span><i data-lucide="arrow-right" aria-hidden="true"></i></a>
+      <a href="#notes"><span>Notes From the Counter</span><i data-lucide="arrow-right" aria-hidden="true"></i></a>
+    </nav>
+    <div class="mobile-drawer-actions">
+      <button class="brew-switch" id="drawerThemeSwitch" type="button" aria-pressed="false" aria-label="Switch theme" style="width:100%;justify-content:center;">
+        <span class="brew-switch-thumb" aria-hidden="true"></span>
+        <span class="brew-switch-opt" data-mode="dark" style="flex:1;justify-content:center;"><i data-lucide="moon" aria-hidden="true"></i><span>Black Tea</span></span>
+        <span class="brew-switch-opt" data-mode="milk" style="flex:1;justify-content:center;"><i data-lucide="cup-soda" aria-hidden="true"></i><span>Milk Chai</span></span>
+      </button>
+      <button class="nav-discord" id="mobileNavAuth" type="button"></button>
+      <a class="nav-cta" href="https://discord.gg/U5NhJ76Rxc" target="_blank" rel="noopener">
+        <i data-lucide="ticket" aria-hidden="true"></i>
+        <span>Get a Token · Join Discord</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<main id="mainContent">
+  <div class="wrap">
+    <section class="hero">
+      <div>
+        <div class="hero-status-row">
+          <div class="eyebrow">Open 24 hours · No last orders</div>
+          <span class="live-pill"><span class="dot" aria-hidden="true"></span><span class="text-shimmer" id="heroLiveCount">Brewing 24/7 on Discord</span></span>
+        </div>
+        <h1 class="headline" aria-label="Pull up a stool, the kettle's always on.">Pull up a<br>stool, the <em>kettle's</em><br>always on.</h1>
+        <p class="sub">A Discord server built like a roadside tapri — cheap plastic chairs, strong opinions, and a chai for every mood. Come for the Sulaimani at 2am, stay for the arguments about it.</p>
+        <div class="hero-actions">
+          <a class="ticket" href="https://discord.gg/U5NhJ76Rxc" id="join" target="_blank" rel="noopener">
+            <span>
+              <span class="tnum">TOKEN NO. <span id="tokenNum">047</span></span>
+              <span class="tlabel">Join the Lounge</span>
+            </span>
+            <span class="stub-divider" aria-hidden="true"></span>
+            <span class="stub-admit">ADMIT&nbsp;ONE</span>
+          </a>
+          <a class="hero-shop-btn" href="#shop">
+            <i data-lucide="sparkles" aria-hidden="true"></i>
+            <span>Explore Perks</span>
+          </a>
+        </div>
+      </div>
+
+      <!-- Interactive Live Discord Console Preview -->
+      <div class="discord-console" aria-label="Interactive Discord lounge preview">
+        <div class="dc-topbar">
+          <div class="dc-win-id">
+            <span class="dc-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span>chai-lounge · discord</span>
+          </div>
+          <span class="dc-server-pill">discord.gg/U5NhJ76Rxc</span>
+        </div>
+
+        <div class="dc-body">
+          <div class="dc-sidebar" role="tablist" aria-label="Preview channels">
+            <div class="dc-rail-label">Tapri Rooms</div>
+            <button type="button" class="dc-room-btn active" data-room="elaichi" role="tab" aria-selected="true">
+              <i data-lucide="hash" aria-hidden="true"></i><span>elaichi-chat</span>
+            </button>
+            <button type="button" class="dc-room-btn" data-room="sulaimani" role="tab" aria-selected="false">
+              <i data-lucide="volume-2" aria-hidden="true"></i><span>sulaimani-vc</span>
+            </button>
+            <button type="button" class="dc-room-btn" data-room="kaapi" role="tab" aria-selected="false">
+              <i data-lucide="headphones" aria-hidden="true"></i><span>filter-kaapi</span>
+            </button>
+            <button type="button" class="dc-room-btn" data-room="masala" role="tab" aria-selected="false">
+              <i data-lucide="flame" aria-hidden="true"></i><span>masala-debates</span>
+            </button>
+          </div>
+
+          <div class="dc-stage">
+            <div class="dc-stage-head">
+              <span class="dc-stage-title" id="dcPreviewTitle">#elaichi-chat</span>
+              <span class="dc-stage-topic" id="dcPreviewTopic">text · always busy · 42 chatting</span>
+            </div>
+            <div class="dc-feed" id="dcPreviewFeed"></div>
+            <div class="dc-reactions" id="dcPreviewReactions" aria-label="Sample message reactions"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Community Pulse Ticker -->
+  <div class="ticker-band" aria-hidden="true">
+    <div class="ticker-track">
+      <span class="ticker-item"><span class="ticker-dot"></span> #elaichi-chat · 24/7 banter</span>
+      <span class="ticker-item"><span class="ticker-dot"></span> 🔊 sulaimani late night · 11pm–4am</span>
+      <span class="ticker-item"><span class="ticker-dot"></span> 🎧 filter kaapi · silent pomodoro sprints</span>
+      <span class="ticker-item"><span class="ticker-dot"></span> 🔥 masala debate corner · cinema &amp; cricket</span>
+      <span class="ticker-item"><span class="ticker-dot"></span> ★ custom discord roles via upi</span>
+      <span class="ticker-item"><span class="ticker-dot"></span> #elaichi-chat · 24/7 banter</span>
+      <span class="ticker-item"><span class="ticker-dot"></span> 🔊 sulaimani late night · 11pm–4am</span>
+      <span class="ticker-item"><span class="ticker-dot"></span> 🎧 filter kaapi · silent pomodoro sprints</span>
+      <span class="ticker-item"><span class="ticker-dot"></span> 🔥 masala debate corner · cinema &amp; cricket</span>
+      <span class="ticker-item"><span class="ticker-dot"></span> ★ custom discord roles via upi</span>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <!-- Asymmetric 12-Col Bento: Server Showcase + Brew Mood Picker + Interactive Rooms -->
+    <section id="brewing">
+      <div class="section-head">
+        <div class="eyebrow">The Counter &amp; Server Rooms</div>
+        <h2 class="title">Every mood has its own kettle.</h2>
+        <p>Live server stats from Discord paired with interactive tapri tools — pick your brew, start a study timer, or settle tonight's chai debate.</p>
+      </div>
+
+      <div class="bento-grid">
+        <!-- Tile A (7 cols): Live Discord Server Card & Uncropped GIF Frame -->
+        <article class="bento-tile bento-server" id="profile">
+          <div class="profile-banner-wrap">
+            <img class="profile-banner" src="chai-lounge-banner.gif" alt="Chai Lounge Discord server banner">
+            <div class="banner-glass-bar">
+              <div class="banner-badge">
+                <i data-lucide="radio" aria-hidden="true"></i>
+                <span>discord.gg/U5NhJ76Rxc · Live Server</span>
+              </div>
+              <div class="banner-badge">
+                <i data-lucide="sparkles" aria-hidden="true"></i>
+                <span>Chai Lounge</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="profile-body">
+            <div class="profile-id">
+              <div class="profile-cup" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+                  <path d="M3 8h14v6a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5V8Z"/>
+                  <path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/>
+                  <path d="M6 3.5c.6 1 .6 1.6 0 2.6M10 3.5c.6 1 .6 1.6 0 2.6"/>
+                </svg>
+              </div>
+              <div>
+                <div class="profile-title-row">
+                  <h3>Chai &#9749;</h3>
+                  <span class="discord-tag">Discord Community</span>
+                </div>
+                <p>Gaming, late-night voice calls, study rooms, and loud friendly debates. Sip. Chat. Connect.</p>
+                <button class="invite-copy-btn" id="copyInviteBtn" type="button">
+                  <i data-lucide="copy" aria-hidden="true"></i>
+                  <span>Copy Server Invite</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="profile-stats">
+              <div class="stat">
+                <span class="stat-num is-online" id="statOnline">&hellip;</span>
+                <span class="stat-label">online now</span>
+              </div>
+              <div class="stat">
+                <span class="stat-num" id="statMembers">&hellip;</span>
+                <span class="stat-label">total members</span>
+              </div>
+            </div>
+
+            <a class="ticket" href="https://discord.gg/U5NhJ76Rxc" target="_blank" rel="noopener">
+              <span>
+                <span class="tnum">TOKEN NO. <span id="tokenNum3">049</span></span>
+                <span class="tlabel">Join the Lounge</span>
+              </span>
+              <span class="stub-divider" aria-hidden="true"></span>
+              <span class="stub-admit">ADMIT&nbsp;ONE</span>
+            </a>
+          </div>
+        </article>
+
+        <!-- Tile B (5 cols): Interactive Brew Mood Picker & Liquid Glass Turntable -->
+        <article class="bento-tile bento-brew">
+          <div>
+            <div class="brew-card-top">
+              <span class="eyebrow">Pick Your Brew</span>
+              <span class="channel-kind">Interactive</span>
+            </div>
+            <h3 style="font-family:var(--font-display);font-size:24px;margin:10px 0 12px;">What are we pouring tonight?</h3>
+            <div class="brew-picker-pills" role="group" aria-label="Select a brew mood">
+              <button type="button" class="brew-pill-btn active" data-brew="sulaimani">Sulaimani</button>
+              <button type="button" class="brew-pill-btn" data-brew="cutting">Cutting Chai</button>
+              <button type="button" class="brew-pill-btn" data-brew="adrak">Adrak Kadak</button>
+              <button type="button" class="brew-pill-btn" data-brew="kaapi">Filter Kaapi</button>
+            </div>
+          </div>
+
+          <div class="brew-rec-box">
+            <h4 class="brew-rec-title" id="brewRecTitle">Sulaimani Black Tea</h4>
+            <p class="brew-rec-vibe" id="brewRecVibe">Best matched with 🔊 Sulaimani Late Night (11PM–4AM)</p>
+            <p class="brew-rec-note" id="brewRecNote">Light, citrusy, zero milk — built for 2am playlists &amp; long calls.</p>
+          </div>
+
+          <div class="lounge-glass-bar" aria-label="Ambient lounge turntable">
+            <div class="lounge-disc-wrap">
+              <button class="lounge-disc" id="loungeDiscBtn" type="button" aria-pressed="false" aria-label="Toggle lounge disc spin"></button>
+              <div class="lounge-meta">
+                <span class="lounge-meta-title">Late-Night Tapri Ambience</span>
+                <span class="lounge-meta-sub" id="loungeDiscState">33&#8531; rpm · Live ambience</span>
+              </div>
+            </div>
+            <div class="lounge-eq" id="loungeEq" aria-hidden="true">
+              <span></span><span></span><span></span><span></span>
+            </div>
+          </div>
+        </article>
+
+        <!-- Tile C (4 cols): #elaichi-chat + Sulaimani VC -->
+        <article class="bento-tile bento-channel">
+          <div class="brew-card-top">
+            <div class="brew-icon" aria-hidden="true"><i data-lucide="hash"></i></div>
+            <span class="channel-kind">Text · Always Busy</span>
+          </div>
+          <h3>#Elaichi Chat &amp; Sulaimani VC</h3>
+          <p>The main counter for everyday banter by day, plus the unfiltered 11pm–4am voice room once everyone refuses to log off.</p>
+          <div class="brew-footer" style="margin-top:auto;">
+            <span class="tag">#elaichi-chat</span>
+            <a class="brew-jump" href="https://discord.gg/U5NhJ76Rxc" target="_blank" rel="noopener">Drop in &nearr;</a>
+          </div>
+        </article>
+
+        <!-- Tile D (4 cols): Working Filter Kaapi Study Pomodoro Timer -->
+        <article class="bento-tile bento-channel">
+          <div class="brew-card-top">
+            <div class="brew-icon" aria-hidden="true"><i data-lucide="headphones"></i></div>
+            <span class="channel-kind">Focus Voice</span>
+          </div>
+          <h3>Filter Kaapi Study Room</h3>
+          <p>Silent voice sessions with shared timers. Try a live 25-minute sprint right here before hopping into Discord.</p>
+          <div class="pomo-box">
+            <span class="pomo-time" id="pomoDisplay">25:00</span>
+            <div class="pomo-btns">
+              <button type="button" class="mini-btn" id="pomoToggle">Start Focus</button>
+              <button type="button" class="mini-btn" id="pomoReset">Reset</button>
+            </div>
+          </div>
+          <div class="brew-footer">
+            <span class="tag">voice · muted focus</span>
+            <a class="brew-jump" href="https://discord.gg/U5NhJ76Rxc" target="_blank" rel="noopener">Open Study VC &nearr;</a>
+          </div>
+        </article>
+
+        <!-- Tile E (4 cols): Interactive Masala Debate Corner Poll -->
+        <article class="bento-tile bento-channel">
+          <div class="brew-card-top">
+            <div class="brew-icon" aria-hidden="true"><i data-lucide="flame"></i></div>
+            <span class="channel-kind">Live Poll</span>
+          </div>
+          <h3>Masala Debate Corner</h3>
+          <p>Tonight's 2am table argument: what wins on a rainy evening?</p>
+          <div class="poll-list" role="group" aria-label="Rainy evening chai poll">
+            <button type="button" class="poll-opt" data-poll="adrak">
+              <span class="poll-bar"></span>
+              <span>Adrak Kadak (Ginger)</span>
+              <span class="poll-pct">Vote</span>
+            </button>
+            <button type="button" class="poll-opt" data-poll="elaichi">
+              <span class="poll-bar"></span>
+              <span>Elaichi (Cardamom)</span>
+              <span class="poll-pct">Vote</span>
+            </button>
+            <button type="button" class="poll-opt" data-poll="sulaimani">
+              <span class="poll-bar"></span>
+              <span>Sulaimani (Black + Lemon)</span>
+              <span class="poll-pct">Vote</span>
+            </button>
+          </div>
+          <div class="brew-footer">
+            <span class="tag">#masala-debates</span>
+            <a class="brew-jump" href="https://discord.gg/U5NhJ76Rxc" target="_blank" rel="noopener">Argue in Discord &nearr;</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- Who's Online MENU Board -->
+    <section id="menu">
+      <div class="section-head">
+        <div class="eyebrow">Who's Online</div>
+        <h2 class="title">Everyone in the server right now.</h2>
+        <p>Live from the Chai Discord server, grouped under hoisted Discord roles and filterable by handle.</p>
+      </div>
+
+      <div class="board">
+        <div class="live-stats-head">
+          <div class="live-stats-left">
+            <span class="live-count-big" id="onlineHeadCount">&hellip;</span>
+            <span class="live-count-label" id="onlineHeadLabel">Online now</span>
+          </div>
+          <div class="board-controls">
+            <input type="search" class="member-search" id="memberSearch" placeholder="Filter regulars..." aria-label="Filter online members by username">
+            <div class="role-filters" id="roleFilters" aria-label="Filter online members by Discord role"></div>
+          </div>
+        </div>
+
+        <div id="roleGroups">
+          <div class="menu-group">
+            <div class="member-empty" id="memberEmpty">Checking who's around&hellip;</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Collector Shop Section (Featured Spotlight + Aligned 3-Tier Subgrid) -->
+    <section id="shop">
+      <div class="shop-back-row">
+        <a class="shop-back-btn" href="#top">
+          <i data-lucide="arrow-left" aria-hidden="true"></i>
+          <span>Back to Chai Lounge</span>
+        </a>
+      </div>
+
+      <div class="shop-head">
+        <div class="cart-badge" aria-hidden="true">
+          <i data-lucide="shopping-bag"></i>
+        </div>
+        <h2 class="shop-title">Premium Shop</h2>
+        <p>Support the Chai Lounge counter and unlock Discord roles, custom name tints, and private voice rooms.</p>
+      </div>
+
+      <!-- Featured Spotlight Collector Card: Godlike Package + Live Discord Role Simulator -->
+      <div class="shop-spotlight">
+        <div class="spotlight-left">
+          <div class="spotlight-kicker">
+            <span class="shop-badge">&#9733; Most Popular</span>
+            <span class="eyebrow">Featured Regulars Tier</span>
+          </div>
+          <h3>Godlike Package</h3>
+          <p class="tagline" style="color:var(--ink-muted);margin:0;">Everything in Alpha plus Priority Role Colour, Exclusive VIP Channels, Auto Message &amp; 60% Extra XP.</p>
+          <div class="spotlight-price-row">
+            <span class="amount">&#8377;99</span>
+            <span class="period">/ 30 Days</span>
+          </div>
+          <ul class="spotlight-perks">
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Everything in Alpha</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Priority Role Colour</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Unlimited Nickname Changes</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Auto Message</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Exclusive VIP Channels</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>60% Extra XP</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Priority Event Access</span></li>
+          </ul>
+          <button class="buy-btn buy-btn--primary" type="button" data-item-id="regulars_badge" data-item="Regular's Badge" data-price="&#8377;99">
+            <i data-lucide="shopping-cart" aria-hidden="true"></i>
+            <span>Get Godlike Package</span>
+          </button>
+        </div>
+
+        <div class="role-sim-box">
+          <span class="role-sim-label">Interactive Discord Role Preview</span>
+          <input id="roleSimInput" class="role-sim-input" type="text" maxlength="24" placeholder="Type your Discord handle (e.g. chai_regular)" aria-label="Preview your handle with a Discord role badge">
+          <div class="role-sim-pills">
+            <button type="button" class="sim-role-btn active" data-sim="regulars_badge">Regular's Badge</button>
+            <button type="button" class="sim-role-btn" data-sim="custom_role_colour">Custom Colour</button>
+            <button type="button" class="sim-role-btn" data-sim="vip_voice_access">VIP Voice</button>
+          </div>
+          <div class="role-sim-preview">
+            <span class="dc-avatar" id="roleSimAvatar" style="border-color:#dfab3f;color:#dfab3f;">C</span>
+            <div class="dc-msg-body">
+              <div class="dc-msg-meta">
+                <span class="dc-author" id="roleSimName" style="color:#dfab3f;">@chai_regular</span>
+                <span class="dc-role-badge" id="roleSimBadge" style="color:#dfab3f;border-color:#dfab3f;">Regular's Badge</span>
+                <span class="dc-time">Today at 2:18 AM</span>
+              </div>
+              <div class="dc-msg-text" id="roleSimMsg">pulled up to the counter for round two</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Aligned 3-Column Supporting Tiers -->
+      <div class="shop-subgrid">
+        <div class="shop-card">
+          <div class="shop-card-head">
+            <div class="tier-icon" aria-hidden="true"><i data-lucide="sparkles"></i></div>
+            <h3>Mythic</h3>
+          </div>
+          <p class="tagline">Custom Role, Soundboard Access, Nickname Change &amp; 25% Extra XP.</p>
+          <div class="shop-price"><span class="amount">&#8377;29</span><span class="period">/ 30 Days</span></div>
+          <ul class="perks">
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Custom Role</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Soundboard Access</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Nickname Change</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>25% Extra XP</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>30 Days Access</span></li>
+          </ul>
+          <button class="buy-btn" type="button" data-item-id="pin_message" data-item="Mythic — 30 Days" data-price="&#8377;29">
+            <i data-lucide="shopping-cart" aria-hidden="true"></i>
+            <span>Get Mythic</span>
+          </button>
+        </div>
+
+        <div class="shop-card">
+          <div class="shop-card-head">
+            <div class="tier-icon" aria-hidden="true"><i data-lucide="palette"></i></div>
+            <h3>Legendary Package</h3>
+          </div>
+          <p class="tagline">Everything in Elite plus Custom Role Colour, Custom VC Access, Auto Reaction &amp; 40% Extra XP.</p>
+          <div class="shop-price"><span class="amount">&#8377;49</span><span class="period">/ 30 Days</span></div>
+          <ul class="perks">
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Everything in Elite</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Custom Role Colour</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Custom VC Access</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Auto Reaction</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>40% Extra XP</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="check"></i></span><span>Priority Support</span></li>
+          </ul>
+          <button class="buy-btn" type="button" data-item-id="custom_role_colour" data-item="Custom Role Colour" data-price="&#8377;49">
+            <i data-lucide="shopping-cart" aria-hidden="true"></i>
+            <span>Get Legendary</span>
+          </button>
+        </div>
+
+        <div class="shop-card">
+          <div class="shop-card-head">
+            <div class="tier-icon" aria-hidden="true"><i data-lucide="mic"></i></div>
+            <h3>VIP Voice Access</h3>
+          </div>
+          <p class="tagline">Backstage pass to private late-night Sulaimani voice rooms.</p>
+          <div class="shop-price"><span class="amount">&#8377;1</span><span class="period">/ 30 Days</span></div>
+          <ul class="perks">
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="mic"></i></span><span>VIP Voice Rooms Access</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="headphones"></i></span><span>Priority Audio &amp; Stage</span></li>
+            <li><span class="perk-ico" aria-hidden="true"><i data-lucide="clock"></i></span><span>Hoisted VIP Role · 30 Days</span></li>
+          </ul>
+          <button class="buy-btn" type="button" data-item-id="vip_voice_access" data-item="VIP Voice Access" data-price="&#8377;1">
+            <i data-lucide="shopping-cart" aria-hidden="true"></i>
+            <span>Get VIP Voice</span>
+          </button>
+        </div>
+      </div>
+
+      <p class="shop-note">Pay by UPI, scan and upload proof. Perks are granted to your Discord account once verified.</p>
+    </section>
+
+    <section id="notes">
+      <div class="section-head">
+        <div class="eyebrow">Notes From the Counter</div>
+        <h2 class="title">Left on the table, kept anyway.</h2>
+      </div>
+
+      <div class="receipts">
+        <article class="receipt">
+          <div class="quote">"joined for one voice call at 1am, never left. this is genuinely my third place now"</div>
+          <div class="who"><span>&mdash; a regular</span><span>#sulaimani-late-night</span></div>
+        </article>
+        <article class="receipt">
+          <div class="quote">"the debate corner ruined three group chats' worth of arguments for me. can't go back"</div>
+          <div class="who"><span>&mdash; a regular</span><span>#masala-debates</span></div>
+        </article>
+        <article class="receipt">
+          <div class="quote">"finally a study server where people actually mute themselves. filter kaapi hits different"</div>
+          <div class="who"><span>&mdash; a regular</span><span>#filter-kaapi</span></div>
+        </article>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="eyebrow">Last Call</div>
+    <h2>The stool's still warm.</h2>
+    <a class="ticket" href="https://discord.gg/U5NhJ76Rxc" target="_blank" rel="noopener">
+      <span>
+        <span class="tnum">TOKEN NO. <span id="tokenNum2">048</span></span>
+        <span class="tlabel">Join the Lounge</span>
+      </span>
+      <span class="stub-divider" aria-hidden="true"></span>
+      <span class="stub-admit">ADMIT&nbsp;ONE</span>
+    </a>
+    <div class="foot-meta">
+      <span>chai &mdash; est. whenever you show up</span>
+      <span>brewed fresh, argued freely</span>
+    </div>
+  </div>
+</footer>
+
+<div class="site-footer">
+  <div class="wrap site-footer-grid">
+    <div class="site-footer-brand">
+      <a class="site-footer-logo" href="#top" aria-label="Chai Lounge home">
+        <span class="site-footer-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <path d="M5 10h11v4a5.5 5.5 0 0 1-5.5 5.5A5.5 5.5 0 0 1 5 14v-4Z"/>
+            <path d="M16 11h1.75a2.25 2.25 0 0 1 0 4.5H16"/>
+            <path d="M4 21h13"/>
+          </svg>
+        </span>
+        <span>CHAI LOUNGE</span>
+      </a>
+      <p class="site-footer-tagline">Late-night Discord community. Brewed fresh, argued freely.</p>
+    </div>
+
+    <nav class="site-footer-col" aria-label="Footer navigation">
+      <h3 class="site-footer-heading">Navigate</h3>
+      <ul class="site-footer-list">
+        <li><a href="#top">Lounge</a></li>
+        <li><a href="#brewing">Rooms</a></li>
+        <li><a href="#menu">Online</a></li>
+        <li><a href="#notes">Notes</a></li>
+        <li><a href="#shop">Shop</a></li>
+      </ul>
+    </nav>
+
+    <div class="site-footer-col">
+      <h3 class="site-footer-heading">Community</h3>
+      <ul class="site-footer-list">
+        <li><a href="https://discord.gg/U5NhJ76Rxc" target="_blank" rel="noopener noreferrer">Join Discord</a></li>
+        <li><a href="#top">Back to top</a></li>
+      </ul>
+    </div>
+
+    <div class="site-footer-col">
+      <h3 class="site-footer-heading">Social</h3>
+      <ul class="site-footer-list">
+        <li><a href="https://www.instagram.com/chailounge.gg/" target="_blank" rel="noopener noreferrer">Instagram</a></li>
+      </ul>
+    </div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="authModal" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+  <div class="modal-card auth-card">
+    <button class="modal-close" id="authClose" type="button" aria-label="Close">&times;</button>
+    <div class="modal-eyebrow">Your Discord Account</div>
+    <h3 id="authModalTitle">Log in to buy</h3>
+    <p class="auth-sub">Connect your Discord account to link your purchase to your server profile. Only verified members of Chai can buy perks.</p>
+    <a class="discord-login" id="discordLogin" href="#">
+      <svg width="18" height="14" viewBox="0 0 71 55" fill="currentColor" aria-hidden="true"><path d="M60.1 4.9A58.5 58.5 0 0 0 45.5.4a40.7 40.7 0 0 0-1.8 3.7 54 54 0 0 0-16.2 0A37.5 37.5 0 0 0 25.7.4 58.4 58.4 0 0 0 11 4.9C1.7 18.9-.8 32.5.4 45.9a58.9 58.9 0 0 0 18 9.1 44 44 0 0 0 3.9-6.3 38 38 0 0 1-6.1-2.9l1.5-1.2a42 42 0 0 0 36.2 0l1.5 1.2a38.4 38.4 0 0 1-6.1 2.9 43 43 0 0 0 3.9 6.3 58.7 58.7 0 0 0 18-9.1C72.4 30.3 68.9 16.8 60.1 4.9ZM23.7 37.6c-3.5 0-6.4-3.2-6.4-7.2s2.8-7.2 6.4-7.2 6.5 3.2 6.4 7.2c0 4-2.8 7.2-6.4 7.2Zm23.6 0c-3.5 0-6.4-3.2-6.4-7.2s2.8-7.2 6.4-7.2 6.5 3.2 6.4 7.2c0 4-2.8 7.2-6.4 7.2Z"/></svg>
+      <span>Login with Discord</span>
+    </a>
+    <p class="auth-status-line" id="authStatus" aria-live="polite"></p>
+  </div>
+</div>
+
+<div class="modal-overlay" id="payModal" role="dialog" aria-modal="true" aria-labelledby="modalItem">
+  <div class="modal-card">
+    <button class="modal-close" id="modalClose" type="button" aria-label="Close">&times;</button>
+    <div class="modal-eyebrow">Pay at the Counter</div>
+    <h3 id="modalItem">Item</h3>
+    <p class="modal-price" id="modalPrice">&#8377;0</p>
+
+    <div class="modal-steps" aria-label="Checkout steps">
+      <span class="modal-step active" id="stepPay">1. Scan &amp; Pay</span>
+      <span class="modal-step" id="stepProof">2. Upload Proof</span>
+    </div>
+
+    <div class="modal-qr">
+      <img src="public/assets/upi-qr.png" width="300" height="300" alt="UPI payment QR code for Prajeesh P">
+    </div>
+
+    <div class="modal-upi" id="modalUpiRow">
+      <span id="upiHandleText">Prajeesh P</span>
+    </div>
+
+    <p class="modal-note">Scan the QR code to pay the exact amount shown, then attach or drop your payment screenshot below. Perks are granted after confirmation.</p>
+
+    <div class="proof-box" id="proofBox">
+      <label class="proof-file" id="proofDropLabel" for="proofFile">
+        <i data-lucide="upload" aria-hidden="true"></i>
+        <span id="proofFileName">Attach or drop payment screenshot</span>
+      </label>
+      <div class="proof-preview-wrap" id="proofPreviewWrap">
+        <img id="proofPreviewImg" alt="Selected payment screenshot preview">
+      </div>
+      <input type="file" id="proofFile" accept="image/*" hidden>
+      <button class="proof-send" id="proofSend" type="button">Send proof</button>
+      <p class="proof-status" id="proofStatus" aria-live="polite"></p>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="chaiToast" role="status" aria-live="polite"></div>
+
+<script src="public/vendor/lucide.min.js"></script>
+<script src="public/vendor/anime.umd.min.js"></script>
+<script>
+  window.CHAI_BACKEND_URL = (location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? 'http://localhost:3000' : (location.hostname.endsWith('.onrender.com') ? location.origin : 'https://api.chailounge.fun');
+</script>
+<script src="public/js/nav.js"></script>
+<script src="public/js/lounge-ui.js"></script>
+<script src="public/js/motion.js"></script>
+<script src="public/js/members.js"></script>
+<script src="public/js/shop.js"></script>
+</body>
+</html>
