@@ -21,12 +21,15 @@
     if (open) drawer.removeAttribute('hidden');
     else drawer.setAttribute('hidden', '');
     navToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-    navToggle.textContent = open ? 'Close' : 'Menu';
+    navToggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    if (navToggle.classList.contains('nav-menu-btn')) {
+      navToggle.textContent = open ? 'Close' : 'Menu';
+    }
   }
 
   if (navToggle && drawer) {
     navToggle.addEventListener('click', function () {
-      var isOpen = !drawer.hasAttribute('hidden');
+      var isOpen = drawer.classList.contains('open');
       setDrawerOpen(!isOpen);
     });
 
@@ -37,7 +40,7 @@
     });
 
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && !drawer.hasAttribute('hidden')) {
+      if (e.key === 'Escape' && drawer.classList.contains('open')) {
         setDrawerOpen(false);
         navToggle.focus();
       }
@@ -142,6 +145,7 @@
   function viewIdFromHash(rawHash) {
     var cleaned = String(rawHash || '').replace(/^#/, '');
     if (!cleaned || cleaned === 'top') return 'intro';
+    if (cleaned === 'noticeboard') return 'notes';
     return viewOrder.indexOf(cleaned) !== -1 ? cleaned : null;
   }
 
@@ -187,12 +191,43 @@
 
     if (instant || !fromLayer || !fromRect || typeof toLayer.animate !== 'function') {
       settleAllLayers(targetId);
-      if (opts.scrollToTop !== false) window.scrollTo(0, 0);
+      if (opts.scrollToTop !== false) window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
       return true;
     }
 
     var myToken = ++transitionToken;
     var forward = targetIdx >= fromIdx;
+    var isCompact = window.innerWidth <= 820;
+
+    if (isCompact) {
+      clearLayerStyles(fromLayer);
+      fromLayer.classList.remove('is-active-view');
+      fromLayer.setAttribute('hidden', '');
+
+      toLayer.removeAttribute('hidden');
+      toLayer.classList.add('is-active-view', 'is-entering');
+      if (opts.scrollToTop !== false) {
+        window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      }
+
+      var compactAnim = toLayer.animate([
+        { opacity: 0.2, transform: 'translate3d(' + (forward ? 16 : -16) + 'px, 8px, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+      ], {
+        duration: 210,
+        easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+        fill: 'both'
+      });
+      activeTransitionAnims.push(compactAnim);
+
+      function finishCompact() {
+        if (myToken !== transitionToken) return;
+        settleAllLayers(targetId);
+      }
+      compactAnim.onfinish = finishCompact;
+      transitionCleanupTimer = setTimeout(finishCompact, 260);
+      return true;
+    }
 
     fromLayer.classList.remove('is-active-view');
     fromLayer.classList.add('is-leaving');
@@ -202,23 +237,32 @@
 
     toLayer.removeAttribute('hidden');
     toLayer.classList.add('is-active-view', 'is-entering');
-    window.scrollTo(0, 0);
+    if (opts.scrollToTop !== false) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    }
 
     var stageH = Math.max(window.innerHeight, toLayer.offsetHeight || window.innerHeight);
     var cornerY = Math.max(240, Math.min(window.innerHeight - 64, toLayer.offsetHeight || window.innerHeight));
     var origin = forward ? ('100% ' + cornerY + 'px') : ('0% ' + cornerY + 'px');
     var maxRadius = Math.ceil(Math.hypot(window.innerWidth, stageH)) + 140;
     var enterX = forward ? 44 : -44;
-    var leaveX = forward ? -32 : 32;
+    var leaveX = forward ? -24 : 24;
 
     var leaveAnim = fromLayer.animate([
       { opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)' },
-      { opacity: 0, transform: 'translate3d(' + leaveX + 'px, -16px, 0) scale(0.985)' }
+      { opacity: 0, transform: 'translate3d(' + leaveX + 'px, -12px, 0) scale(0.985)' }
     ], {
-      duration: 440,
+      duration: 260,
       easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       fill: 'both'
     });
+
+    leaveAnim.onfinish = function () {
+      if (myToken !== transitionToken) return;
+      clearLayerStyles(fromLayer);
+      fromLayer.classList.remove('is-active-view');
+      fromLayer.setAttribute('hidden', '');
+    };
 
     var enterAnim = toLayer.animate([
       {
@@ -232,7 +276,7 @@
         clipPath: 'circle(' + maxRadius + 'px at ' + origin + ')'
       }
     ], {
-      duration: 480,
+      duration: 420,
       easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
       fill: 'both'
     });
@@ -241,24 +285,11 @@
 
     function finishTransition() {
       if (myToken !== transitionToken) return;
-      if (transitionCleanupTimer) {
-        clearTimeout(transitionCleanupTimer);
-        transitionCleanupTimer = null;
-      }
-      while (activeTransitionAnims.length) {
-        var a = activeTransitionAnims.pop();
-        try { a.cancel(); } catch (e) {}
-      }
-      clearLayerStyles(fromLayer);
-      fromLayer.classList.remove('is-active-view');
-      fromLayer.setAttribute('hidden', '');
-      clearLayerStyles(toLayer);
-      toLayer.removeAttribute('hidden');
-      toLayer.classList.add('is-active-view');
+      settleAllLayers(targetId);
     }
 
     enterAnim.onfinish = finishTransition;
-    transitionCleanupTimer = setTimeout(finishTransition, 540);
+    transitionCleanupTimer = setTimeout(finishTransition, 490);
     return true;
   }
 
@@ -311,4 +342,13 @@
     updateHash: false,
     scrollToTop: Boolean(initialHashView && initialHashView !== 'intro')
   });
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(function () {
+      moveNavBubble(currentViewId, true);
+    });
+  }
+
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
+    window.lucide.createIcons();
+  }
 })();

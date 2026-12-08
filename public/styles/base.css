@@ -717,3 +717,20 @@ header.nav.is-scrolled .nav-inner {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Dual-Brew View Transition non-blocking overlay */
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(root),
+::view-transition-new(root) {
+  pointer-events: none !important;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) { z-index: 1; }
+::view-transition-new(root) { z-index: 2; }

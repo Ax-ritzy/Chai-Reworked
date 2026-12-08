@@ -42,19 +42,44 @@ const {
 } = require('discord.js');
 
 const PORT = process.env.PORT || 3000;
-const DB_FILE = path.join(__dirname, 'orders.json');
-const USERS_FILE = path.join(__dirname, 'users.json');
-const SESSIONS_FILE = path.join(__dirname, 'sessions.json');
-const ATTEMPTS_FILE = path.join(__dirname, 'attempts.json');
-const VISITORS_FILE = path.join(__dirname, 'visitors.json');
-const CONFIG_FILE = path.join(__dirname, 'shop-config.json');
-const UPLOAD_DIR = path.join(__dirname, 'uploads');
-const PUBLIC_DIR = path.join(__dirname, 'public');
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const DISCORD_API = 'https://discord.com/api';
 const REQUIRE_GUILD_MEMBER = String(process.env.DISCORD_REQUIRE_GUILD_MEMBER || 'false').trim().toLowerCase() === 'true';
 
-fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+let DATA_DIR;
+let UPLOAD_DIR;
+let DB_FILE;
+let USERS_FILE;
+let SESSIONS_FILE;
+let ATTEMPTS_FILE;
+let VISITORS_FILE;
+let CONFIG_FILE;
+const PUBLIC_DIR = path.join(__dirname, 'public');
+
+function setStoragePaths({ dataDir, uploadDir } = {}) {
+  const resolvedDataDir = dataDir
+    ? path.resolve(dataDir)
+    : (process.env.CHAI_DATA_DIR ? path.resolve(process.env.CHAI_DATA_DIR) : __dirname);
+  const resolvedUploadDir = uploadDir
+    ? path.resolve(uploadDir)
+    : (process.env.CHAI_UPLOAD_DIR
+      ? path.resolve(process.env.CHAI_UPLOAD_DIR)
+      : (dataDir || process.env.CHAI_DATA_DIR ? path.join(resolvedDataDir, 'uploads') : path.join(__dirname, 'uploads')));
+
+  DATA_DIR = resolvedDataDir;
+  UPLOAD_DIR = resolvedUploadDir;
+  DB_FILE = path.join(DATA_DIR, 'orders.json');
+  USERS_FILE = path.join(DATA_DIR, 'users.json');
+  SESSIONS_FILE = path.join(DATA_DIR, 'sessions.json');
+  ATTEMPTS_FILE = path.join(DATA_DIR, 'attempts.json');
+  VISITORS_FILE = path.join(DATA_DIR, 'visitors.json');
+  CONFIG_FILE = path.join(DATA_DIR, 'shop-config.json');
+
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+}
+
+setStoragePaths();
 
 // ---------- shop catalogue (single source of truth, server-side) ----------
 // Prices are in paise (₹1 = 100 paise).
@@ -62,11 +87,21 @@ const PERK_DURATION_DAYS = 30;
 const PERK_DURATION_MS = PERK_DURATION_DAYS * 24 * 60 * 60 * 1000;
 const vipPriceOverride = Number(process.env.VIP_VOICE_PRICE_PAISE);
 const SHOP_ITEMS = {
-  custom_role_colour: { name: 'Legendary Package',     amount: 4900, type: 'role', roleEnv: 'DISCORD_ROLE_LEGENDARY', durationDays: PERK_DURATION_DAYS, protected: true },
-  regulars_badge:     { name: 'Godlike Regulars Pass', amount: 9900, type: 'role', roleEnv: 'DISCORD_ROLE_GODLIKE',   durationDays: PERK_DURATION_DAYS, protected: true },
+  custom_role_colour: { name: 'Legendary Package',     amount: 4900, type: 'role', roleEnv: 'DISCORD_ROLE_LEGENDARY', fallbackRoleEnvs: ['DISCORD_ROLE_CUSTOM_COLOUR'], durationDays: PERK_DURATION_DAYS, protected: true },
+  regulars_badge:     { name: 'Godlike Regulars Pass', amount: 9900, type: 'role', roleEnv: 'DISCORD_ROLE_GODLIKE',   fallbackRoleEnvs: ['DISCORD_ROLE_REGULAR_BADGE'], durationDays: PERK_DURATION_DAYS, protected: true },
   vip_voice_access:   { name: 'VIP Voice Access',      amount: Number.isFinite(vipPriceOverride) && vipPriceOverride >= 100 ? Math.round(vipPriceOverride) : 14900, type: 'role', roleEnv: 'DISCORD_ROLE_VIP_VOICE' },
   pin_message:        { name: 'Mythic',                amount: 2900, type: 'role', roleEnv: 'DISCORD_ROLE_MYTHIC',    durationDays: PERK_DURATION_DAYS, protected: true },
 };
+
+function getItemRoleId(item) {
+  if (!item) return '';
+  const envs = [item.roleEnv, ...(Array.isArray(item.fallbackRoleEnvs) ? item.fallbackRoleEnvs : [])].filter(Boolean);
+  for (const envName of envs) {
+    const val = String(process.env[envName] || '').trim();
+    if (val) return val;
+  }
+  return '';
+}
 
 const YOUPI_API_URL = String(process.env.YOUPI_API_URL || '').trim().replace(/\/+$/, '');
 const YOUPI_CHECKOUT_URL = String(process.env.YOUPI_CHECKOUT_URL || '').trim().replace(/\/+$/, '');
@@ -74,18 +109,68 @@ const YOUPI_MERCHANT_ID = String(process.env.YOUPI_MERCHANT_ID || '00000000-0000
 const YOUPI_WEBHOOK_SECRET = String(process.env.YOUPI_WEBHOOK_SECRET || '').trim();
 const YOUPI_ADMIN_TOKEN = String(process.env.YOUPI_ADMIN_TOKEN || '').trim();
 
-// ---------- tiny JSON storage helpers ----------
+// ---------- atomic JSON storage helpers + per-file mutex ----------
+function hasOwn(obj, key) {
+  return Boolean(obj && typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key));
+}
+function escapeHtml(str) {
+  return String(str ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function cloneFallback(fallback) {
+  return Array.isArray(fallback) ? [...fallback] : (fallback && typeof fallback === 'object' ? { ...fallback } : fallback);
+}
 function readJson(file, fallback) {
-  if (!fs.existsSync(file)) return fallback;
-  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; }
+  if (!fs.existsSync(file)) return cloneFallback(fallback);
+  const raw = fs.readFileSync(file, 'utf8');
+  if (!raw.trim()) return cloneFallback(fallback);
+  try {
+    return JSON.parse(raw);
+  } catch (err) {
+    const backup = `${file}.corrupt-${Date.now()}`;
+    try { fs.copyFileSync(file, backup); } catch {}
+    console.error(`[storage] Failed parsing ${path.basename(file)} (backed up to ${path.basename(backup)}):`, err.message);
+    return cloneFallback(fallback);
+  }
 }
 function writeJson(file, data) {
-  fs.writeFileSync(file, JSON.stringify(data, null, 2));
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true });
+  const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  try {
+    fs.writeFileSync(tmp, JSON.stringify(data, null, 2));
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch {}
+    throw err;
+  }
+}
+const fileLocks = new Map();
+function withFileLock(file, task) {
+  const key = path.resolve(file);
+  const prev = fileLocks.get(key) || Promise.resolve();
+  const next = prev.then(task, task);
+  const tail = next.catch(() => {});
+  fileLocks.set(key, tail);
+  tail.finally(() => {
+    if (fileLocks.get(key) === tail) fileLocks.delete(key);
+  });
+  return next;
+}
+function updateJson(file, fallback, mutator) {
+  return withFileLock(file, async () => {
+    const current = readJson(file, fallback);
+    const updated = await mutator(current);
+    const toWrite = updated === undefined ? current : updated;
+    writeJson(file, toWrite);
+    return toWrite;
+  });
 }
 const loadOrders = () => readJson(DB_FILE, {});
 const saveOrders = (o) => writeJson(DB_FILE, o);
+const updateOrders = (fn) => updateJson(DB_FILE, {}, fn);
 const loadUsers = () => readJson(USERS_FILE, {}); // keyed by Discord user ID
 const saveUsers = (u) => writeJson(USERS_FILE, u);
+const updateUsers = (fn) => updateJson(USERS_FILE, {}, fn);
 const loadSessions = () => readJson(SESSIONS_FILE, {});
 const saveSessions = (s) => writeJson(SESSIONS_FILE, s);
 const loadAttempts = () => readJson(ATTEMPTS_FILE, []);
@@ -151,8 +236,9 @@ async function syncShopUpiToYoupi(upiId) {
 
 // ---------- sessions (random bearer tokens) ----------
 function bearerToken(req) {
-  const header = req.headers.authorization || '';
-  return header.startsWith('Bearer ') ? header.slice(7) : null;
+  const header = String(req.headers.authorization || '').trim();
+  const match = header.match(/^Bearer\s+(.+)$/i);
+  return match ? match[1].trim() : null;
 }
 function createSession(data) {
   const token = crypto.randomBytes(32).toString('hex');
@@ -166,7 +252,8 @@ function createSession(data) {
 function getSession(req) {
   const token = bearerToken(req);
   if (!token) return null;
-  const s = loadSessions()[token];
+  const sessions = loadSessions();
+  const s = hasOwn(sessions, token) ? sessions[token] : null;
   if (!s || s.expiresAt < Date.now()) return null;
   return s;
 }
@@ -174,12 +261,16 @@ function destroySession(req) {
   const token = bearerToken(req);
   if (!token) return;
   const sessions = loadSessions();
-  delete sessions[token];
-  saveSessions(sessions);
+  if (hasOwn(sessions, token)) {
+    delete sessions[token];
+    saveSessions(sessions);
+  }
 }
 function currentUser(req) {
   const s = getSession(req);
-  return s && s.role === 'user' ? loadUsers()[s.discordUserId] || null : null;
+  if (!s || s.role !== 'user') return null;
+  const users = loadUsers();
+  return hasOwn(users, s.discordUserId) ? users[s.discordUserId] : null;
 }
 
 // buyer must be logged in with Discord
@@ -321,6 +412,16 @@ async function syncExclusiveGuildCommands() {
   }
 }
 
+let perkSweepTimer = null;
+
+discord.on('error', (err) => {
+  console.error('Discord client error:', err?.message || err);
+});
+
+discord.on('shardError', (err) => {
+  console.error('Discord shard error:', err?.message || err);
+});
+
 discord.once('clientReady', () => {
   console.log(`Discord bot logged in as ${discord.user.tag}`);
   checkOrdersChannel();
@@ -329,7 +430,8 @@ discord.once('clientReady', () => {
   setTimeout(() => {
     sweepExpiredAndUnauthorizedPerks().catch((err) => console.warn('Initial perk sweep failed:', err.message));
   }, 5000);
-  setInterval(() => {
+  if (perkSweepTimer) clearInterval(perkSweepTimer);
+  perkSweepTimer = setInterval(() => {
     sweepExpiredAndUnauthorizedPerks().catch((err) => console.warn('Scheduled perk sweep failed:', err.message));
   }, 5 * 60 * 1000);
 });
@@ -356,12 +458,16 @@ discord.on('guildMemberUpdate', async (oldMember, newMember) => {
 });
 
 discord.on('guildCreate', async (guild) => {
-  const allowedGuildId = getAllowedGuildId();
-  if (guild.id !== allowedGuildId) {
-    try { await guild.commands.set([]); } catch {}
-    return;
+  try {
+    const allowedGuildId = getAllowedGuildId();
+    if (guild.id !== allowedGuildId) {
+      try { await guild.commands.set([]); } catch {}
+      return;
+    }
+    await syncExclusiveGuildCommands();
+  } catch (err) {
+    console.warn('guildCreate command sync error:', err?.message || err);
   }
-  await syncExclusiveGuildCommands();
 });
 
 discord.on('interactionCreate', async (interaction) => {
@@ -436,9 +542,10 @@ discord.on('interactionCreate', async (interaction) => {
           observerUpdatedAt: new Date().toISOString(),
         });
 
+        const apkBase = YOUPI_API_URL || 'http://localhost:6100';
         const guides = {
           google_messages: 'Open `http://localhost:6001` → **SMS / Google Messages Observer** → scan the QR with Google Messages on your phone.',
-          android_apk: 'Install the APK (`http://192.168.1.12:6100/youpi-sms-gateway.apk`) on your phone and scan the pairing QR in `http://localhost:6001`.',
+          android_apk: `Install the APK (\`${apkBase}/youpi-sms-gateway.apk\`) on your phone and scan the pairing QR in \`http://localhost:6001\`.`,
           gmail: 'Configure `GMAIL_CLIENT_ID` & `GMAIL_CLIENT_SECRET` in `YouPI-PG/.env` and connect Gmail in `http://localhost:6001`.',
         };
         await interaction.reply({
@@ -460,7 +567,7 @@ discord.on('interactionCreate', async (interaction) => {
 
       const [action, orderId] = interaction.customId.split(':');
       const orders = loadOrders();
-      const order = orders[orderId];
+      const order = hasOwn(orders, orderId) ? orders[orderId] : null;
       if (!order) {
         await interaction.reply({ content: `❌ Order \`${orderId}\` not found.`, flags: MessageFlags.Ephemeral });
         return;
@@ -468,6 +575,17 @@ discord.on('interactionCreate', async (interaction) => {
 
       if (action === 'pay_confirm') {
         await interaction.deferUpdate();
+        if (order.status === 'fulfilled' && !order.roleGrantError) {
+          const row = new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId(`pay_confirm:${orderId}`).setLabel('Confirmed').setStyle(ButtonStyle.Success).setDisabled(true),
+            new ButtonBuilder().setCustomId(`pay_revoke:${orderId}`).setLabel('Revoke').setStyle(ButtonStyle.Danger)
+          );
+          await interaction.editReply({
+            components: [row],
+            allowedMentions: { users: uniqueIds(order.discordUserId, interaction.user.id) },
+          });
+          return;
+        }
         const { roleGrantError, note } = await fulfillOrderPerks(order, {
           confirmedBy: interaction.user.id,
         });
@@ -491,27 +609,31 @@ discord.on('interactionCreate', async (interaction) => {
 
       if (action === 'pay_revoke') {
         await interaction.deferUpdate();
-        const item = SHOP_ITEMS[order.itemId];
+        const item = hasOwn(SHOP_ITEMS, order.itemId) ? SHOP_ITEMS[order.itemId] : null;
         let revokeNote = '';
         if (item && item.type === 'role') {
-          const roleId = String(process.env[item.roleEnv] || '').trim();
+          const roleId = getItemRoleId(item);
           try {
             await revokeRole(order.discordUserId, roleId);
             revokeNote = 'Role & perks removed.';
           } catch (err) {
-            revokeNote = `Role removal error: \`${err.message}\``;
+            revokeNote = err?.code === 10007
+              ? 'Member not in server; order marked revoked.'
+              : `Role removal error: \`${err.message}\``;
           }
         } else {
           revokeNote = 'Order marked revoked.';
         }
 
-        orders[orderId] = {
-          ...order,
-          status: 'revoked',
-          revokedBy: interaction.user.id,
-          revokedAt: new Date().toISOString(),
-        };
-        saveOrders(orders);
+        await updateOrders((latestOrders) => {
+          const latestOrder = hasOwn(latestOrders, orderId) ? latestOrders[orderId] : order;
+          latestOrders[orderId] = {
+            ...latestOrder,
+            status: 'revoked',
+            revokedBy: interaction.user.id,
+            revokedAt: new Date().toISOString(),
+          };
+        });
 
         const row = new ActionRowBuilder().addComponents(
           new ButtonBuilder().setCustomId(`pay_confirm:${orderId}`).setLabel('Confirm').setStyle(ButtonStyle.Success).setDisabled(true),
@@ -606,13 +728,9 @@ async function checkOrdersChannel() {
     console.error(`WARNING: the bot cannot access ORDERS_CHANNEL_ID (${channelId}): ${err.message}. Check the ID and that the bot is in the server.`);
   }
 }
-discord.login(process.env.DISCORD_BOT_TOKEN).catch((err) => {
-  console.error('Discord login failed — role granting/member list will not work until this is fixed:', err.message);
-});
-
 async function getTargetGuild() {
   const id = getTargetGuildId();
-  if (!id) return null;
+  if (!id || !discord.isReady()) return null;
   return discord.guilds.cache.get(id) || discord.guilds.fetch(id);
 }
 
@@ -620,6 +738,7 @@ async function getTargetGuild() {
 async function isGuildMember(discordUserId) {
   try {
     const guild = await getTargetGuild();
+    if (!guild) return false;
     if (guild.members.cache.has(discordUserId)) return true;
     await guild.members.fetch(discordUserId);
     return true;
@@ -630,14 +749,18 @@ async function isGuildMember(discordUserId) {
 
 async function grantRole(discordUserId, roleId) {
   if (!roleId) throw new Error('Discord role ID is not configured in .env');
+  if (!discord.isReady()) throw new Error('Discord bot is not connected');
   const guild = await getTargetGuild();
+  if (!guild) throw new Error('Target Discord guild is not configured');
   const member = await guild.members.fetch(discordUserId);
   await member.roles.add(roleId);
 }
 
 async function revokeRole(discordUserId, roleId) {
   if (!roleId) throw new Error('Discord role ID is not configured in .env');
+  if (!discord.isReady()) throw new Error('Discord bot is not connected');
   const guild = await getTargetGuild();
+  if (!guild) throw new Error('Target Discord guild is not configured');
   const member = await guild.members.fetch(discordUserId);
   await member.roles.remove(roleId);
 }
@@ -659,6 +782,7 @@ async function sendChannelNotice(channelId, text, { allowedUserIds = [], files }
     console.log('Channel ID not set — message skipped:', text);
     return false;
   }
+  if (!discord.isReady()) return false;
   const channel = await discord.channels.fetch(channelId);
   await channel.send({
     content: text,
@@ -674,7 +798,7 @@ function getProtectedRoleIds() {
   const ids = new Set();
   for (const item of Object.values(SHOP_ITEMS)) {
     if (!item.protected || !item.roleEnv) continue;
-    const roleId = String(process.env[item.roleEnv] || '').trim();
+    const roleId = getItemRoleId(item);
     if (roleId) ids.add(roleId);
   }
   return ids;
@@ -685,9 +809,9 @@ function getLatestActiveExpiryMs(discordUserId, roleId, orders = loadOrders(), n
   for (const order of Object.values(orders)) {
     if (!order || order.discordUserId !== discordUserId) continue;
     if (order.status !== 'fulfilled' || order.revokedAt || order.expired) continue;
-    const item = SHOP_ITEMS[order.itemId];
+    const item = hasOwn(SHOP_ITEMS, order.itemId) ? SHOP_ITEMS[order.itemId] : null;
     if (!item || item.type !== 'role') continue;
-    const itemRoleId = String(process.env[item.roleEnv] || '').trim();
+    const itemRoleId = getItemRoleId(item);
     if (itemRoleId !== roleId) continue;
     if (item.durationDays) {
       const expMs = order.expiresAt ? new Date(order.expiresAt).getTime() : 0;
@@ -703,9 +827,9 @@ function hasActivePurchasedRole(discordUserId, roleId, orders = loadOrders(), no
   for (const order of Object.values(orders)) {
     if (!order || order.discordUserId !== discordUserId) continue;
     if (order.status !== 'fulfilled' || order.revokedAt || order.expired) continue;
-    const item = SHOP_ITEMS[order.itemId];
+    const item = hasOwn(SHOP_ITEMS, order.itemId) ? SHOP_ITEMS[order.itemId] : null;
     if (!item || item.type !== 'role') continue;
-    const itemRoleId = String(process.env[item.roleEnv] || '').trim();
+    const itemRoleId = getItemRoleId(item);
     if (itemRoleId !== roleId) continue;
     if (!item.durationDays) return true;
     const expMs = order.expiresAt ? new Date(order.expiresAt).getTime() : 0;
@@ -725,38 +849,42 @@ async function enforceProtectedRoleForMember(member, roleId, reason) {
 
 async function sweepExpiredAndUnauthorizedPerks() {
   if (!discord.isReady()) return;
-  const orders = loadOrders();
   const nowMs = Date.now();
-  let dirty = false;
+  const expiredEntries = [];
 
-  for (const [orderId, order] of Object.entries(orders)) {
-    if (!order || order.status !== 'fulfilled' || order.revokedAt || order.expired) continue;
-    const item = SHOP_ITEMS[order.itemId];
-    if (!item || item.type !== 'role' || !item.durationDays || !order.expiresAt) continue;
-    const expMs = new Date(order.expiresAt).getTime();
-    if (!Number.isFinite(expMs) || expMs > nowMs) continue;
+  await updateOrders((orders) => {
+    for (const [orderId, order] of Object.entries(orders)) {
+      if (!order || order.status !== 'fulfilled' || order.revokedAt || order.expired) continue;
+      const item = hasOwn(SHOP_ITEMS, order.itemId) ? SHOP_ITEMS[order.itemId] : null;
+      if (!item || item.type !== 'role' || !item.durationDays || !order.expiresAt) continue;
+      const expMs = new Date(order.expiresAt).getTime();
+      if (!Number.isFinite(expMs) || expMs > nowMs) continue;
 
-    orders[orderId] = {
-      ...order,
-      expired: true,
-      expiredAt: new Date(nowMs).toISOString(),
-    };
-    dirty = true;
+      orders[orderId] = {
+        ...order,
+        expired: true,
+        expiredAt: new Date(nowMs).toISOString(),
+      };
+      expiredEntries.push({ order, item });
+    }
+  });
 
-    const roleId = String(process.env[item.roleEnv] || '').trim();
-    if (roleId && !hasActivePurchasedRole(order.discordUserId, roleId, orders, nowMs)) {
-      try {
-        await revokeRole(order.discordUserId, roleId);
-        console.log(`[perk-expiry] Removed expired 30-day role ${roleId} (${item.name}) from ${order.discordUserId}`);
-      } catch (err) {
-        if (err?.code !== 10007 && err?.code !== 10011) {
-          console.warn(`[perk-expiry] Failed to remove role ${roleId} from ${order.discordUserId}:`, err.message);
+  if (expiredEntries.length > 0) {
+    const latestOrders = loadOrders();
+    for (const { order, item } of expiredEntries) {
+      const roleId = getItemRoleId(item);
+      if (roleId && !hasActivePurchasedRole(order.discordUserId, roleId, latestOrders, nowMs)) {
+        try {
+          await revokeRole(order.discordUserId, roleId);
+          console.log(`[perk-expiry] Removed expired 30-day role ${roleId} (${item.name}) from ${order.discordUserId}`);
+        } catch (err) {
+          if (err?.code !== 10007 && err?.code !== 10011) {
+            console.warn(`[perk-expiry] Failed to remove role ${roleId} from ${order.discordUserId}:`, err.message);
+          }
         }
       }
     }
   }
-
-  if (dirty) saveOrders(orders);
 
   const protectedRoleIds = getProtectedRoleIds();
   if (protectedRoleIds.size === 0) return;
@@ -784,7 +912,13 @@ async function sweepExpiredAndUnauthorizedPerks() {
  * then grants the matching Discord role and saves order fulfillment state.
  */
 async function fulfillOrderPerks(order, { confirmedBy = 'auto', utr, verification } = {}) {
-  const item = SHOP_ITEMS[order.itemId];
+  const preCheck = loadOrders();
+  const preExisting = hasOwn(preCheck, order.orderId) ? preCheck[order.orderId] : null;
+  if (preExisting && preExisting.status === 'fulfilled' && !preExisting.roleGrantError && preExisting.confirmedBy) {
+    return { roleGrantError: null, note: 'Order already fulfilled.' };
+  }
+
+  const item = hasOwn(SHOP_ITEMS, order.itemId) ? SHOP_ITEMS[order.itemId] : null;
   const roleAssignChannelId = getRoleAssignChannelId();
   const mentionUser = uniqueIds(order.discordUserId);
 
@@ -802,7 +936,7 @@ async function fulfillOrderPerks(order, { confirmedBy = 'auto', utr, verificatio
   let grantKey = null;
 
   if (item && item.type === 'role') {
-    const roleId = String(process.env[item.roleEnv] || '').trim();
+    const roleId = getItemRoleId(item);
     if (roleId) {
       grantKey = `${order.discordUserId}:${roleId}`;
       pendingRoleGrants.add(grantKey);
@@ -824,20 +958,20 @@ async function fulfillOrderPerks(order, { confirmedBy = 'auto', utr, verificatio
   }
 
   try {
-    const latest = loadOrders();
-    const existing = latest[order.orderId] || order;
-    latest[order.orderId] = {
-      ...existing,
-      status: 'fulfilled',
-      fulfilledAt: existing?.fulfilledAt || new Date().toISOString(),
-      confirmedBy,
-      confirmedAt: new Date().toISOString(),
-      ...(expiresAt ? { expiresAt, expired: false } : {}),
-      ...(utr ? { utr } : {}),
-      ...(verification ? { verification } : {}),
-      ...(roleGrantError ? { roleGrantError } : { roleGrantError: null }),
-    };
-    saveOrders(latest);
+    await updateOrders((latest) => {
+      const existing = hasOwn(latest, order.orderId) ? latest[order.orderId] : order;
+      latest[order.orderId] = {
+        ...existing,
+        status: 'fulfilled',
+        fulfilledAt: existing?.fulfilledAt || new Date().toISOString(),
+        confirmedBy,
+        confirmedAt: new Date().toISOString(),
+        ...(expiresAt ? { expiresAt, expired: false } : {}),
+        ...(utr ? { utr } : {}),
+        ...(verification ? { verification } : {}),
+        ...(roleGrantError ? { roleGrantError } : { roleGrantError: null }),
+      };
+    });
   } finally {
     if (grantKey) pendingRoleGrants.delete(grantKey);
   }
@@ -856,6 +990,7 @@ async function notifyOrdersChannel(text, files) {
     console.log('ORDERS_CHANNEL_ID not set — notification skipped:', text);
     return;
   }
+  if (!discord.isReady()) return;
   const channel = await discord.channels.fetch(channelId);
   await channel.send(files ? { content: text, files } : text);
 }
@@ -951,18 +1086,24 @@ app.post('/api/youpi-webhook', express.raw({ type: 'application/json', limit: '2
     }
     if (deliveryId) seenYoupiDeliveries.set(deliveryId, now);
 
-    const payload = JSON.parse(rawBody || '{}');
+    let payload;
+    try {
+      payload = JSON.parse(rawBody || '{}');
+    } catch {
+      return res.status(400).json({ error: 'Invalid JSON webhook payload' });
+    }
     const outcome = String(payload.event || payload.status || '').toUpperCase();
     const method = String(payload.method || 'UPI').toUpperCase();
     const orderId = String(payload.orderId || '').trim();
 
     if (outcome === 'SUCCESS' && method === 'UPI' && orderId) {
       const orders = loadOrders();
-      const order = orders[orderId];
+      const order = hasOwn(orders, orderId) ? orders[orderId] : null;
       if (!order) {
         return res.status(404).json({ error: 'order not found', orderId });
       }
-      if (Number(payload.amountPaise) < Number(order.amount)) {
+      const paidPaise = Number(payload.amountPaise);
+      if (!Number.isFinite(paidPaise) || paidPaise < Number(order.amount)) {
         return res.status(400).json({ error: 'amount mismatch' });
       }
       await markFulfilled(orderId, {
@@ -974,11 +1115,11 @@ app.post('/api/youpi-webhook', express.raw({ type: 'application/json', limit: '2
     }
 
     if ((outcome === 'FAILED' || outcome === 'EXPIRED' || outcome === 'CANCELLED') && orderId) {
-      const orders = loadOrders();
-      if (orders[orderId] && orders[orderId].status !== 'fulfilled') {
-        orders[orderId].status = outcome.toLowerCase();
-        saveOrders(orders);
-      }
+      await updateOrders((orders) => {
+        if (hasOwn(orders, orderId) && orders[orderId].status !== 'fulfilled') {
+          orders[orderId].status = outcome.toLowerCase();
+        }
+      });
     }
 
     return res.json({ received: true, fulfilled: false });
@@ -1045,19 +1186,26 @@ function normalizeRedirectUri(raw) {
   return value;
 }
 
-function isAllowedReturnOrigin(origin) {
+function isAllowedReturnOrigin(origin, req = null) {
   if (allowedOrigins.has(origin)) return true;
-  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  if (req && req.get('host')) {
+    try {
+      const reqOrigin = new URL(`${req.protocol}://${req.get('host')}`).origin;
+      if (origin === reqOrigin) return true;
+    } catch {}
+  }
+  return false;
 }
 
 function resolveReturnUrl(req, candidate) {
-  const fallback = isLocalRequest(req) && req.get('host')
+  const fallback = req && req.get('host')
     ? `${req.protocol}://${req.get('host')}/`
     : (process.env.FRONTEND_URL || 'http://localhost:3000/');
   if (!candidate) return fallback;
   try {
     const parsed = new URL(String(candidate));
-    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && isAllowedReturnOrigin(parsed.origin)) {
+    if ((parsed.protocol === 'http:' || parsed.protocol === 'https:') && isAllowedReturnOrigin(parsed.origin, req)) {
       parsed.hash = '';
       return parsed.toString();
     }
@@ -1073,8 +1221,9 @@ app.get('/api/auth/discord/login', (req, res) => {
   if (!clientId) missing.push('DISCORD_CLIENT_ID');
   if (!redirectUri) missing.push('DISCORD_REDIRECT_URI');
   if (missing.length) {
-    const callbackUrl = `${req.protocol}://${req.get('host')}/api/auth/discord/callback`;
-    const missingList = missing.join(', ');
+    const hostHeader = req.get('host') || `localhost:${PORT}`;
+    const callbackUrl = escapeHtml(`${req.protocol}://${hostHeader}/api/auth/discord/callback`);
+    const missingList = escapeHtml(missing.join(', '));
     return res.status(503).type('html').send(
       `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
       `<title>Discord OAuth Setup — Chai Lounge</title>` +
@@ -1086,7 +1235,7 @@ app.get('/api/auth/discord/login', (req, res) => {
       `.btn{display:inline-flex;align-items:center;min-height:42px;padding:0 16px;background:#dfab3f;color:#160c05;text-decoration:none;font:600 12px/1 ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase;border-radius:3px;margin-top:6px}</style>` +
       `</head><body><main class="card"><div class="eyebrow">Server OAuth2 Setup Required</div>` +
       `<h1>Discord login isn’t connected yet</h1>` +
-      `<p>Missing in <code>Chai-offlical-main/.env</code>: <code>${missingList}</code>.</p>` +
+      `<p>Missing in <code>.env</code>: <code>${missingList}</code>.</p>` +
       `<p>Add your Client ID from Discord Developer Portal, register <code>${callbackUrl}</code> under <strong>OAuth2 → Redirects</strong>, and restart the server.</p>` +
       `<a class="btn" href="/#shop">Return to Chai Lounge →</a></main></body></html>`
     );
@@ -1179,6 +1328,7 @@ app.get('/api/auth/discord/callback', async (req, res) => {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: tokenParams,
+      signal: AbortSignal.timeout(10000),
     });
     if (!tokenRes.ok) {
       const errBody = await tokenRes.json().catch(() => ({}));
@@ -1196,6 +1346,7 @@ app.get('/api/auth/discord/callback', async (req, res) => {
 
     const meRes = await fetch(`${DISCORD_API}/users/@me`, {
       headers: { Authorization: `Bearer ${accessToken}` },
+      signal: AbortSignal.timeout(10000),
     });
     if (!meRes.ok) {
       dbLogger.logUnauthorizedAttempt({
@@ -1216,6 +1367,16 @@ app.get('/api/auth/discord/callback', async (req, res) => {
       getTargetGuildId() &&
       discord.isReady()
     );
+    if (REQUIRE_GUILD_MEMBER && !canCheckGuild) {
+      dbLogger.logAuthorizationEvent({
+        eventType: 'Authorization error',
+        discordUserId: me.id,
+        username: me.username,
+        scope: grantedScope,
+        error: 'Guild membership check unavailable while Discord bot is offline',
+      });
+      return fail('server');
+    }
     const inServer = canCheckGuild ? await isGuildMember(me.id) : null;
 
     if (REQUIRE_GUILD_MEMBER && inServer !== true) {
@@ -1235,57 +1396,63 @@ app.get('/api/auth/discord/callback', async (req, res) => {
       return fail('not_member');
     }
 
-    const users = loadUsers();
-    const existingUser = users[me.id] || null;
-    const isReauthorization = Boolean(existingUser);
+    let existingUser = null;
+    let isReauthorization = false;
     const now = new Date().toISOString();
     const displayName = me.global_name || me.username;
     const avatarHash = me.avatar || null;
     const bannerHash = me.banner || null;
-    const authCount = (existingUser?.authCount || 0) + 1;
-    const createdAt = existingUser?.createdAt || now;
-
+    let authCount = 1;
+    let createdAt = now;
     const changedFields = [];
-    if (existingUser) {
-      if (existingUser.username !== me.username) changedFields.push('username');
-      if (existingUser.displayName !== displayName) changedFields.push('displayName');
-      if ((existingUser.avatar || null) !== avatarHash) changedFields.push('avatar');
-      if ((existingUser.banner || null) !== bannerHash) changedFields.push('banner');
-    }
 
-    users[me.id] = {
-      discordUserId: me.id,
-      username: me.username,
-      displayName,
-      avatar: avatarHash,
-      banner: bannerHash,
-      inServer,
-      grantedScope,
-      authCount,
-      createdAt,
-      lastLoginAt: now,
-    };
-    saveUsers(users);
+    await updateUsers((users) => {
+      existingUser = hasOwn(users, me.id) ? users[me.id] : null;
+      isReauthorization = Boolean(existingUser);
+      authCount = (existingUser?.authCount || 0) + 1;
+      createdAt = existingUser?.createdAt || now;
+
+      if (existingUser) {
+        if (existingUser.username !== me.username) changedFields.push('username');
+        if (existingUser.displayName !== displayName) changedFields.push('displayName');
+        if ((existingUser.avatar || null) !== avatarHash) changedFields.push('avatar');
+        if ((existingUser.banner || null) !== bannerHash) changedFields.push('banner');
+      }
+
+      users[me.id] = {
+        discordUserId: me.id,
+        username: me.username,
+        displayName,
+        avatar: avatarHash,
+        banner: bannerHash,
+        inServer,
+        grantedScope,
+        authCount,
+        createdAt,
+        lastLoginAt: now,
+      };
+    });
 
     // Link browser visitor record if present (without assuming every visitor has Discord auth)
     const cookies = parseCookies(req);
-    const visitorId = cookies.chai_vid || null;
+    const rawVisitorId = cookies.chai_vid || '';
+    const visitorId = /^[a-f0-9]{16,64}$/i.test(rawVisitorId) ? rawVisitorId : null;
     let visitorRecord = null;
     if (visitorId) {
-      const visitors = loadVisitors();
-      const prevVisitor = visitors[visitorId] || {
-        visitorId,
-        firstVisitAt: now,
-        totalVisits: 1,
-      };
-      visitorRecord = {
-        ...prevVisitor,
-        latestVisitAt: now,
-        discordUserId: me.id,
-        username: me.username,
-      };
-      visitors[visitorId] = visitorRecord;
-      saveVisitors(visitors);
+      await updateJson(VISITORS_FILE, {}, (visitors) => {
+        const prevVisitor = (hasOwn(visitors, visitorId) ? visitors[visitorId] : null) || {
+          visitorId,
+          firstVisitAt: now,
+          totalVisits: 1,
+        };
+        visitorRecord = {
+          ...prevVisitor,
+          latestVisitAt: now,
+          discordUserId: me.id,
+          username: me.username,
+        };
+        visitors[visitorId] = visitorRecord;
+      });
     }
 
     // Record actual successful backend retrievals & authorization events
@@ -1444,20 +1611,21 @@ app.get('/api/auth/me', (req, res) => {
 // ---------- checkout ----------
 // Logged-out visitors who click Buy get 401 and the attempt is logged.
 function resolveCheckoutActor(req, res) {
-  const itemId = req.body?.itemId;
-  const item = Object.prototype.hasOwnProperty.call(SHOP_ITEMS, itemId) ? SHOP_ITEMS[itemId] : null;
+  const rawItemId = req.body?.itemId;
+  const itemId = typeof rawItemId === 'string' ? rawItemId : '';
+  const item = hasOwn(SHOP_ITEMS, itemId) ? SHOP_ITEMS[itemId] : null;
   const user = currentUser(req);
 
   if (!user) {
     const attempts = loadAttempts();
     attempts.push({
       createdAt: new Date().toISOString(),
-      itemId: item ? itemId : String(itemId || ''),
+      itemId: item ? itemId : String(rawItemId || ''),
       itemName: item ? item.name : null,
       userAgent: String(req.headers['user-agent'] || '').slice(0, 200),
     });
     saveAttempts(attempts.slice(-2000));
-    notifyAuthorization(`⚠️ **Unauthorised buy attempt** — a visitor who is not logged in clicked Buy on **${item ? item.name : String(itemId || 'unknown item')}**.`);
+    notifyAuthorization(`⚠️ **Unauthorised buy attempt** — a visitor who is not logged in clicked Buy on **${item ? item.name : String(rawItemId || 'unknown item')}**.`);
     res.status(401).json({ error: 'login_required' });
     return null;
   }
@@ -1470,25 +1638,25 @@ function resolveCheckoutActor(req, res) {
   return { user, item, itemId };
 }
 
-app.post('/api/create-order', (req, res) => {
+app.post('/api/create-order', async (req, res) => {
   const resolved = resolveCheckoutActor(req, res);
   if (!resolved) return;
   const { user, item, itemId } = resolved;
 
   const orderId = 'order_' + crypto.randomBytes(8).toString('hex');
-  const orders = loadOrders();
-  orders[orderId] = {
-    orderId,
-    type: 'manual',
-    itemId,
-    itemName: item.name,
-    username: user.displayName,
-    discordUserId: user.discordUserId,
-    amount: item.amount,
-    status: 'awaiting_payment',
-    createdAt: new Date().toISOString(),
-  };
-  saveOrders(orders);
+  await updateOrders((orders) => {
+    orders[orderId] = {
+      orderId,
+      type: 'manual',
+      itemId,
+      itemName: item.name,
+      username: user.displayName,
+      discordUserId: user.discordUserId,
+      amount: item.amount,
+      status: 'awaiting_payment',
+      createdAt: new Date().toISOString(),
+    };
+  });
 
   res.json({ orderId, itemName: item.name, amount: item.amount, currency: 'INR' });
 });
@@ -1503,19 +1671,19 @@ app.post('/api/youpi/create-session', async (req, res) => {
   const { user, item, itemId } = resolved;
 
   const orderId = 'order_' + crypto.randomBytes(8).toString('hex');
-  const orders = loadOrders();
-  orders[orderId] = {
-    orderId,
-    type: 'youpi',
-    itemId,
-    itemName: item.name,
-    username: user.displayName,
-    discordUserId: user.discordUserId,
-    amount: item.amount,
-    status: 'awaiting_payment',
-    createdAt: new Date().toISOString(),
-  };
-  saveOrders(orders);
+  await updateOrders((orders) => {
+    orders[orderId] = {
+      orderId,
+      type: 'youpi',
+      itemId,
+      itemName: item.name,
+      username: user.displayName,
+      discordUserId: user.discordUserId,
+      amount: item.amount,
+      status: 'awaiting_payment',
+      createdAt: new Date().toISOString(),
+    };
+  });
 
   try {
     const activeUpi = getConfiguredUpiId();
@@ -1555,11 +1723,11 @@ app.post('/api/youpi/create-session', async (req, res) => {
       return res.status(502).json({ error: data.error || data.message || 'YouPI-PG session creation failed' });
     }
 
-    const latestOrders = loadOrders();
-    if (latestOrders[orderId]) {
-      latestOrders[orderId].paymentId = data.paymentId;
-      saveOrders(latestOrders);
-    }
+    await updateOrders((latestOrders) => {
+      if (hasOwn(latestOrders, orderId)) {
+        latestOrders[orderId].paymentId = data.paymentId;
+      }
+    });
 
     res.json({
       orderId,
@@ -1576,30 +1744,58 @@ app.post('/api/youpi/create-session', async (req, res) => {
   }
 });
 
+const ALLOWED_PROOF_MIMES = {
+  'image/png': 'png',
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+};
+const proofInFlight = new Set();
+
 // Buyer uploads the payment screenshot for an order they created.
 app.post('/api/payment-proof', requireUser, async (req, res) => {
+  let lockedOrderId = null;
   try {
     const { orderId, mimeType, data } = req.body || {};
+    if (typeof orderId !== 'string' || !/^order_[a-f0-9]+$/i.test(orderId)) {
+      return res.status(404).json({ error: 'order not found' });
+    }
     const orders = loadOrders();
-    const order = orders[orderId];
+    const order = hasOwn(orders, orderId) ? orders[orderId] : null;
 
     if (!order || order.discordUserId !== req.user.discordUserId) {
       return res.status(404).json({ error: 'order not found' });
     }
-    if (!String(mimeType || '').startsWith('image/')) return res.status(400).json({ error: 'proof must be an image' });
-    if (!data) return res.status(400).json({ error: 'missing file data' });
+    if (order.status === 'fulfilled') {
+      return res.status(409).json({ error: 'order already fulfilled' });
+    }
+    if (order.status === 'revoked') {
+      return res.status(409).json({ error: 'order revoked' });
+    }
+    if (proofInFlight.has(orderId)) {
+      return res.status(409).json({ error: 'payment proof is already being processed' });
+    }
 
-    const buffer = Buffer.from(String(data), 'base64');
+    const normMime = String(mimeType || '').toLowerCase().trim();
+    const ext = hasOwn(ALLOWED_PROOF_MIMES, normMime) ? ALLOWED_PROOF_MIMES[normMime] : null;
+    if (!ext) return res.status(400).json({ error: 'proof must be a PNG, JPEG, WebP, or GIF image' });
+    if (!data || typeof data !== 'string') return res.status(400).json({ error: 'missing file data' });
+
+    const cleanBase64 = data.replace(/^data:image\/[a-z0-9.+-]+;base64,/i, '').trim();
+    const buffer = Buffer.from(cleanBase64, 'base64');
     if (buffer.length === 0 || buffer.length > 5 * 1024 * 1024) {
       return res.status(400).json({ error: 'file must be between 1 byte and 5 MB' });
     }
 
-    const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }[String(mimeType)] || 'img';
+    proofInFlight.add(orderId);
+    lockedOrderId = orderId;
+
     const storedFile = `${orderId}.${ext}`;
+    fs.mkdirSync(UPLOAD_DIR, { recursive: true });
     fs.writeFileSync(path.join(UPLOAD_DIR, storedFile), buffer);
 
-    order.proofFile = storedFile;
-    order.proofSubmittedAt = new Date().toISOString();
+    const submittedAt = new Date().toISOString();
 
     let verification;
     try {
@@ -1623,43 +1819,102 @@ app.post('/api/payment-proof', requireUser, async (req, res) => {
       };
     }
 
-    order.proofHash = verification.proofHash;
-    if (verification.utr) order.utr = verification.utr;
-    order.verification = {
-      verified: verification.verified,
-      statusOk: verification.statusOk,
-      amountMatched: verification.amountMatched,
-      detectedAmounts: verification.detectedAmounts,
-      utr: verification.utr,
-      payee: verification.payee,
-      failures: verification.failures,
-      checkedAt: new Date().toISOString(),
-    };
-    order.status = verification.verified ? 'fulfilled' : 'proof_submitted';
-    orders[orderId] = order;
-    saveOrders(orders);
+    let conflictError = null;
+    let savedOrder = null;
+
+    await updateOrders((latestOrders) => {
+      const current = hasOwn(latestOrders, orderId) ? latestOrders[orderId] : null;
+      if (!current) {
+        conflictError = { status: 404, error: 'order not found' };
+        return;
+      }
+      if (current.status === 'fulfilled') {
+        conflictError = { status: 409, error: 'order already fulfilled' };
+        return;
+      }
+      if (current.status === 'revoked') {
+        conflictError = { status: 409, error: 'order revoked' };
+        return;
+      }
+
+      // Re-check replay against the latest persisted orders in case a concurrent proof landed while OCR ran
+      const activeOthers = Object.values(latestOrders).filter(
+        (o) => o && o.orderId !== orderId && o.status !== 'rejected' && o.status !== 'awaiting_payment'
+      );
+      if (verification.utr) {
+        const dupUtr = activeOthers.find(
+          (o) => o.utr && String(o.utr).toLowerCase() === String(verification.utr).toLowerCase()
+        );
+        if (dupUtr && !verification.duplicateUtr) {
+          verification.duplicateUtr = true;
+          verification.verified = false;
+          verification.failures = [
+            ...(verification.failures || []),
+            `UTR \`${verification.utr}\` was already used on order \`${dupUtr.orderId}\`.`,
+          ];
+        }
+      }
+      if (verification.proofHash) {
+        const dupImg = activeOthers.find((o) => o.proofHash && o.proofHash === verification.proofHash);
+        if (dupImg && !verification.duplicateImage) {
+          verification.duplicateImage = true;
+          verification.verified = false;
+          verification.failures = [
+            ...(verification.failures || []),
+            `This exact screenshot was already submitted for order \`${dupImg.orderId}\`.`,
+          ];
+        }
+      }
+
+      const nextVerification = {
+        verified: verification.verified,
+        statusOk: verification.statusOk,
+        amountMatched: verification.amountMatched,
+        detectedAmounts: verification.detectedAmounts,
+        utr: verification.utr,
+        payee: verification.payee,
+        failures: verification.failures,
+        checkedAt: new Date().toISOString(),
+      };
+
+      const updated = {
+        ...current,
+        proofFile: storedFile,
+        proofSubmittedAt: submittedAt,
+        proofHash: verification.proofHash,
+        ...(verification.utr ? { utr: verification.utr } : {}),
+        verification: nextVerification,
+        status: verification.verified ? 'fulfilled' : 'proof_submitted',
+      };
+      latestOrders[orderId] = updated;
+      savedOrder = updated;
+    });
+
+    if (conflictError) {
+      return res.status(conflictError.status).json({ error: conflictError.error });
+    }
 
     let roleGrantError = null;
     let roleGranted = false;
-    if (verification.verified) {
-      const fulfillRes = await fulfillOrderPerks(order, {
+    if (verification.verified && savedOrder) {
+      const fulfillRes = await fulfillOrderPerks(savedOrder, {
         confirmedBy: 'auto_ocr',
         utr: verification.utr,
-        verification: order.verification,
+        verification: savedOrder.verification,
       });
       roleGrantError = fulfillRes.roleGrantError;
       roleGranted = !roleGrantError;
     }
 
-    // Post proof + verification status + Confirm/Revoke controls to Payment Logs (#1579399113521373194)
+    // Post proof + verification status + Confirm/Revoke controls to Payment Logs
     let discordNotified = true;
     try {
       const paymentLogsChannelId = String(process.env.PAYMENT_ALERTS_CHANNEL_ID || process.env.ORDERS_CHANNEL_ID || '').trim();
-      if (!paymentLogsChannelId) {
+      if (!paymentLogsChannelId || !discord.isReady()) {
         discordNotified = false;
       } else {
         const channel = await discord.channels.fetch(paymentLogsChannelId);
-        const amountLabel = `₹${(order.amount / 100).toLocaleString('en-IN')}`;
+        const amountLabel = `₹${(savedOrder.amount / 100).toLocaleString('en-IN')}`;
         const utrLabel = verification.utr ? ` · UTR: \`${verification.utr}\`` : '';
         const confirmDisabled = verification.verified && !roleGrantError;
         const row = new ActionRowBuilder().addComponents(
@@ -1671,14 +1926,14 @@ app.post('/api/payment-proof', requireUser, async (req, res) => {
           new ButtonBuilder().setCustomId(`pay_revoke:${orderId}`).setLabel('Revoke').setStyle(ButtonStyle.Danger)
         );
         const messageContent = verification.verified
-          ? `✅ **Payment Auto-Verified & Perks Granted**\nBuyer: <@${order.discordUserId}> (${order.username}) · Tier: **${order.itemName}** (${amountLabel})\nOrder: \`${orderId}\`${utrLabel}\nChecks: Amount ✅ · Status ✅ · Unique UTR ✅ · Receiver UPI ✅${roleGrantError ? `\n⚠️ Role grant error: \`${roleGrantError}\`` : ''}`
-          : `🧾 **Payment Proof Submitted — Manual Review Needed**\nBuyer: <@${order.discordUserId}> (${order.username}) · Tier: **${order.itemName}** (${amountLabel})\nOrder: \`${orderId}\`${utrLabel}\nAuto-Check: ${verification.failures.join(' ')}`;
+          ? `✅ **Payment Auto-Verified & Perks Granted**\nBuyer: <@${savedOrder.discordUserId}> (${savedOrder.username}) · Tier: **${savedOrder.itemName}** (${amountLabel})\nOrder: \`${orderId}\`${utrLabel}\nChecks: Amount ✅ · Status ✅ · Unique UTR ✅ · Receiver UPI ✅${roleGrantError ? `\n⚠️ Role grant error: \`${roleGrantError}\`` : ''}`
+          : `🧾 **Payment Proof Submitted — Manual Review Needed**\nBuyer: <@${savedOrder.discordUserId}> (${savedOrder.username}) · Tier: **${savedOrder.itemName}** (${amountLabel})\nOrder: \`${orderId}\`${utrLabel}\nAuto-Check: ${verification.failures.join(' ')}`;
 
         await channel.send({
           content: messageContent,
           files: [new AttachmentBuilder(buffer, { name: storedFile })],
           components: [row],
-          allowedMentions: { users: uniqueIds(order.discordUserId) },
+          allowedMentions: { users: uniqueIds(savedOrder.discordUserId) },
         });
       }
     } catch (err) {
@@ -1686,7 +1941,8 @@ app.post('/api/payment-proof', requireUser, async (req, res) => {
       console.error('Proof saved, but posting to Payment Logs failed:', err.message);
     }
 
-    const latestOrder = loadOrders()[orderId] || order;
+    const finalOrders = loadOrders();
+    const latestOrder = (hasOwn(finalOrders, orderId) ? finalOrders[orderId] : null) || savedOrder;
     res.json({
       ok: true,
       status: latestOrder.status,
@@ -1701,11 +1957,14 @@ app.post('/api/payment-proof', requireUser, async (req, res) => {
   } catch (err) {
     console.error('payment-proof failed:', err);
     res.status(500).json({ error: 'could not send proof' });
+  } finally {
+    if (lockedOrderId) proofInFlight.delete(lockedOrderId);
   }
 });
 
 app.get('/api/order-status/:orderId', (req, res) => {
-  const order = loadOrders()[req.params.orderId];
+  const orders = loadOrders();
+  const order = hasOwn(orders, req.params.orderId) ? orders[req.params.orderId] : null;
   if (!order) return res.status(404).json({ error: 'not found' });
   res.json({
     status: order.status,
@@ -1724,10 +1983,10 @@ async function markFulfilled(orderId, paymentDetails = {}) {
   fulfillingOrders.add(orderId);
   try {
     const orders = loadOrders();
-    const order = orders[orderId];
+    const order = hasOwn(orders, orderId) ? orders[orderId] : null;
     if (!order || order.status === 'fulfilled') return;
 
-    const item = SHOP_ITEMS[order.itemId];
+    const item = hasOwn(SHOP_ITEMS, order.itemId) ? SHOP_ITEMS[order.itemId] : null;
     if (!item) throw new Error(`Unknown shop item on order: ${order.itemId}`);
 
     const mentionUser = uniqueIds(order.discordUserId);
@@ -1748,16 +2007,17 @@ async function markFulfilled(orderId, paymentDetails = {}) {
       utr: paymentDetails.utr,
     });
 
-    const latest = loadOrders();
-    latest[orderId] = {
-      ...latest[orderId],
-      ...(paymentDetails.paymentId ? { paymentId: paymentDetails.paymentId } : {}),
-      ...(paymentDetails.paymentMethod ? { paymentMethod: paymentDetails.paymentMethod } : {}),
-    };
-    saveOrders(latest);
+    await updateOrders((latest) => {
+      if (!hasOwn(latest, orderId)) return;
+      latest[orderId] = {
+        ...latest[orderId],
+        ...(paymentDetails.paymentId ? { paymentId: paymentDetails.paymentId } : {}),
+        ...(paymentDetails.paymentMethod ? { paymentMethod: paymentDetails.paymentMethod } : {}),
+      };
+    });
 
     const alertsChannelId = getPaymentAlertsChannelId();
-    if (alertsChannelId) {
+    if (alertsChannelId && discord.isReady()) {
       try {
         const alertChannel = await discord.channels.fetch(alertsChannelId);
         const modRow = new ActionRowBuilder().addComponents(
@@ -1915,6 +2175,8 @@ app.get('/api/members', async (req, res) => {
       if (bucket) {
         bucket.members.push({
           username: member.displayName,
+          handle: member.user?.username || null,
+          globalName: member.user?.globalName || null,
           avatar: member.user.displayAvatarURL({ extension: 'png', size: 64 }),
           status,
         });
@@ -1950,6 +2212,8 @@ app.get('/api/voice-channels', async (req, res) => {
         userLimit: ch.userLimit || 0,
         members: [...ch.members.values()].map((m) => ({
           username: m.displayName,
+          handle: m.user?.username || null,
+          globalName: m.user?.globalName || null,
           avatar: m.user.displayAvatarURL({ extension: 'png', size: 64 }),
           muted: Boolean(m.voice?.mute),
           deafened: Boolean(m.voice?.deaf),
@@ -1970,11 +2234,72 @@ app.get('/api/voice-channels', async (req, res) => {
   }
 });
 
-const configuredRedirect = normalizeRedirectUri(process.env.DISCORD_REDIRECT_URI);
-if (!configuredRedirect) {
-  console.warn('WARNING: DISCORD_REDIRECT_URI is empty — Discord login will not work.');
-} else if (!/^https?:\/\/[^/]+\/api\/auth\/discord\/callback$/.test(configuredRedirect)) {
-  console.warn(`WARNING: DISCORD_REDIRECT_URI should be your callback URL (…/api/auth/discord/callback). It is currently "${configuredRedirect}".`);
+function startServer({ port = PORT, skipDiscordLogin = false } = {}) {
+  const configuredRedirect = normalizeRedirectUri(process.env.DISCORD_REDIRECT_URI);
+  if (!configuredRedirect) {
+    console.warn('WARNING: DISCORD_REDIRECT_URI is empty — Discord login will not work.');
+  } else if (!/^https?:\/\/[^/]+\/api\/auth\/discord\/callback$/.test(configuredRedirect)) {
+    console.warn(`WARNING: DISCORD_REDIRECT_URI should be your callback URL (…/api/auth/discord/callback). It is currently "${configuredRedirect}".`);
+  }
+
+  const botToken = String(process.env.DISCORD_BOT_TOKEN || '').trim();
+  const shouldSkipDiscord = skipDiscordLogin || process.env.SKIP_DISCORD_LOGIN === 'true';
+  if (!shouldSkipDiscord && botToken) {
+    discord.login(botToken).catch((err) => {
+      console.error('Discord login failed — role granting/member list will not work until this is fixed:', err.message);
+    });
+  } else if (!shouldSkipDiscord) {
+    console.warn('WARNING: DISCORD_BOT_TOKEN is empty — Discord bot features are disabled.');
+  }
+
+  const httpServer = app.listen(port, () => console.log(`Shop backend running on http://localhost:${port}`));
+  httpServer.on('error', (err) => {
+    if (err && err.code === 'EADDRINUSE') {
+      console.error(`ERROR: Port ${port} is already in use (EADDRINUSE). Stop the existing process or set PORT in .env.`);
+    } else {
+      console.error('HTTP server error:', err?.message || err);
+    }
+    if (require.main === module) process.exit(1);
+  });
+  return httpServer;
 }
 
-app.listen(PORT, () => console.log(`Shop backend running on http://localhost:${PORT}`));
+if (require.main === module) {
+  process.on('unhandledRejection', (reason) => {
+    console.error('Unhandled promise rejection:', reason);
+  });
+  process.on('uncaughtException', (err) => {
+    console.error('Uncaught exception:', err);
+  });
+  startServer();
+}
+
+module.exports = {
+  app,
+  startServer,
+  setStoragePaths,
+  SHOP_ITEMS,
+  getItemRoleId,
+  normalizeRoleName,
+  isValidUpiVpa,
+  createSession,
+  getSession,
+  destroySession,
+  currentUser,
+  resolveCheckoutActor,
+  fulfillOrderPerks,
+  markFulfilled,
+  hasActivePurchasedRole,
+  getLatestActiveExpiryMs,
+  loadOrders,
+  saveOrders,
+  updateOrders,
+  loadUsers,
+  saveUsers,
+  loadSessions,
+  saveSessions,
+  loadVisitors,
+  saveVisitors,
+  loadShopConfig,
+  saveShopConfig,
+};

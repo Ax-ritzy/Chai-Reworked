@@ -1,9 +1,11 @@
 // Chai Lounge — Discord OAuth Login, Shop Checkout & UPI Proof Upload
 (function () {
   var BACKEND_URL = window.CHAI_BACKEND_URL || (
-    (location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+    location.protocol === 'file:'
       ? 'http://localhost:3000'
-      : location.origin
+      : ((location.hostname === 'localhost' || location.hostname === '127.0.0.1') && ['5500', '5501', '8080', '5173', '4173'].indexOf(location.port) !== -1
+          ? 'http://localhost:3000'
+          : location.origin)
   );
 
   var TOKEN_KEY = 'chai_token';
@@ -39,6 +41,8 @@
   var selectedFile = null;
   var configuredPayeeName = 'Prajeesh P';
   var discordOAuthReady = null;
+  var lastModalTrigger = null;
+  var checkoutInFlight = false;
 
   var configPromise = null;
   function loadServerConfig() {
@@ -48,7 +52,13 @@
     }
     if (configPromise) return configPromise;
     configPromise = fetch(BACKEND_URL + '/api/config')
-      .then(function (res) { return res.ok ? res.json() : {}; })
+      .then(function (res) {
+        if (!res.ok) {
+          configPromise = null;
+          return {};
+        }
+        return res.json();
+      })
       .then(function (cfg) {
         if (cfg && cfg.payeeName) {
           configuredPayeeName = cfg.payeeName;
@@ -60,7 +70,10 @@
         }
         return cfg || {};
       })
-      .catch(function () { return {}; });
+      .catch(function () {
+        configPromise = null;
+        return {};
+      });
     return configPromise;
   }
 
@@ -104,8 +117,9 @@
   function applyAuthButton(btn) {
     if (!btn) return;
     var isDesktopIconOnly = btn === navAuth;
+    btn.classList.add('nav-discord');
     if (currentUser) {
-      btn.className = 'nav-discord signed-in';
+      btn.classList.add('signed-in');
       if (isDesktopIconOnly) {
         btn.innerHTML = DISCORD_SVG;
         btn.setAttribute('aria-label', 'Signed in as @' + currentUser.displayName + '. Click to log out');
@@ -115,7 +129,7 @@
       }
       btn.dataset.mode = 'logout';
     } else {
-      btn.className = 'nav-discord';
+      btn.classList.remove('signed-in');
       if (isDesktopIconOnly) {
         btn.innerHTML = DISCORD_SVG;
         btn.setAttribute('aria-label', 'Login with Discord');
@@ -133,20 +147,28 @@
   }
 
   function openAuth(message) {
+    if (document.activeElement && document.activeElement !== document.body) {
+      lastModalTrigger = document.activeElement;
+    }
     setAuthStatus(message || '');
     if (authModal) {
       authModal.classList.add('open');
       if (discordLogin) discordLogin.focus();
     }
   }
-  function closeAuth() {
-    if (authModal) authModal.classList.remove('open');
+  function closeAuth(restoreFocus) {
+    if (authModal && authModal.classList.contains('open')) {
+      authModal.classList.remove('open');
+      if (restoreFocus !== false && lastModalTrigger && typeof lastModalTrigger.focus === 'function') {
+        try { lastModalTrigger.focus(); } catch (e) {}
+      }
+    }
   }
 
   function loginUrl() {
     var url = BACKEND_URL + '/api/auth/discord/login';
     if (location.protocol === 'http:' || location.protocol === 'https:') {
-      url += '?return_to=' + encodeURIComponent(location.origin + location.pathname);
+      url += '?return_to=' + encodeURIComponent(location.origin + location.pathname + location.search);
     }
     return url;
   }
@@ -164,14 +186,27 @@
     if (restoreShop) window.dispatchEvent(new Event('hashchange'));
 
     if (errMatch) {
+      if (errMatch[1] === 'denied' || errMatch[1] === 'not_member') setPending(null);
       var msgs = {
         denied: 'Login cancelled.',
         not_member: 'You need to be a member of the Chai server to buy.',
-        expired: 'That login link expired — try again.'
+        expired: 'That login link expired — try again.',
+        token: 'Discord token exchange failed — try logging in again.',
+        profile: 'Could not read your Discord profile — try again.',
+        server: 'Login hit a server error — please try again.'
       };
       openAuth(msgs[errMatch[1]] || 'Login failed — try again.');
     }
   })();
+
+  function findBuyButtonByItemId(itemId) {
+    if (!itemId) return null;
+    var buttons = document.querySelectorAll('.buy-btn[data-item-id]');
+    for (var i = 0; i < buttons.length; i++) {
+      if (buttons[i].getAttribute('data-item-id') === itemId) return buttons[i];
+    }
+    return null;
+  }
 
   function checkSession() {
     renderNav();
@@ -187,14 +222,14 @@
       var pending = getPending();
       if (currentUser && pending) {
         setPending(null);
-        var btn = document.querySelector('.buy-btn[data-item-id="' + pending + '"]');
+        var btn = findBuyButtonByItemId(pending);
         if (btn) startCheckout(btn);
       }
     }).catch(function () { renderNav(); });
   }
 
   var OAUTH_SETUP_MSG =
-    'Discord OAuth2 is not configured on this server yet. Add DISCORD_CLIENT_ID to Chai-offlical-main/.env and restart the server.';
+    'Discord OAuth2 is not configured on this server yet. Add DISCORD_CLIENT_ID to .env and restart the server.';
 
   function proceedToDiscordLogin() {
     if (!backendConfigured()) {
@@ -230,8 +265,8 @@
       proceedToDiscordLogin();
     });
   }
-  if (authClose) authClose.addEventListener('click', closeAuth);
-  if (authModal) authModal.addEventListener('click', function (e) { if (e.target === authModal) closeAuth(); });
+  if (authClose) authClose.addEventListener('click', function () { setPending(null); closeAuth(); });
+  if (authModal) authModal.addEventListener('click', function (e) { if (e.target === authModal) { setPending(null); closeAuth(); } });
 
   function handleNavAuthClick(btn) {
     if (!btn) return;
@@ -264,13 +299,21 @@
     if (stepProof) stepProof.classList.remove('active');
   }
 
+  var ALLOWED_PROOF_MIMES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
+
+  function isAllowedProofMime(mime) {
+    return ALLOWED_PROOF_MIMES.indexOf(String(mime || '').toLowerCase()) !== -1;
+  }
+
   function selectFile(f) {
     if (!f) { resetSelectedFile(); return; }
-    if (!f.type.startsWith('image/')) {
-      setProofStatus('Please select an image screenshot (PNG, JPG, WebP).', 'err');
+    if (!isAllowedProofMime(f.type)) {
+      resetSelectedFile();
+      setProofStatus('Please select a PNG, JPG, WebP, or GIF screenshot.', 'err');
       return;
     }
     if (f.size > 5 * 1024 * 1024) {
+      resetSelectedFile();
       setProofStatus('Screenshot is over 5 MB — please choose a smaller image.', 'err');
       return;
     }
@@ -291,9 +334,13 @@
   }
 
   function openPayModal(itemName, priceText, orderId) {
+    if (document.activeElement && document.activeElement !== document.body) {
+      lastModalTrigger = document.activeElement;
+    }
     if (modalItem) modalItem.textContent = itemName;
     if (modalPrice) modalPrice.textContent = priceText;
     currentOrderId = orderId;
+    if (proofSend) proofSend.disabled = false;
     resetSelectedFile();
     setProofStatus('', '');
     if (modal) modal.classList.add('open');
@@ -336,7 +383,7 @@
       var f = selectedFile || (proofFile && proofFile.files[0]);
       if (!currentOrderId) { setProofStatus('Start a purchase first.', 'err'); return; }
       if (!f) { setProofStatus('Attach your payment screenshot first.', 'err'); return; }
-      if (!f.type.startsWith('image/')) { setProofStatus('That file is not an image.', 'err'); return; }
+      if (!isAllowedProofMime(f.type)) { setProofStatus('Please select a PNG, JPG, WebP, or GIF screenshot.', 'err'); return; }
       if (f.size > 5 * 1024 * 1024) { setProofStatus('Screenshot is over 5 MB — please send a smaller image.', 'err'); return; }
       if (!backendConfigured()) {
         setProofStatus('Proof upload is not connected yet — post the screenshot in #payment-proof on Discord.', 'err');
@@ -348,19 +395,39 @@
       var activeOrderId = currentOrderId;
       var reader = new FileReader();
       reader.onload = async function () {
+        var fulfilledCleanly = false;
         try {
-          var base64 = String(reader.result).split(',')[1];
+          var base64 = String(reader.result || '').split(',')[1];
+          if (!base64) {
+            setProofStatus("Couldn't read that file — try a different screenshot.", 'err');
+            return;
+          }
           var body = await api('/api/payment-proof', {
             method: 'POST',
             body: JSON.stringify({ orderId: activeOrderId, mimeType: f.type, data: base64 })
           });
-          if (body.__status === 401) { setProofStatus('Your login expired — log in with Discord again.', 'err'); return; }
-          if (body.__status >= 400) throw new Error(body.error || 'upload failed');
+          if (body.__status === 401) {
+            setToken(null);
+            currentUser = null;
+            renderNav();
+            setProofStatus('Your login expired — log in with Discord again.', 'err');
+            return;
+          }
+          if (body.__status >= 400) {
+            var err = new Error(body.error || 'upload failed');
+            err.serverMessage = body.error || null;
+            throw err;
+          }
           resetSelectedFile();
-          if (body.verified && body.status === 'fulfilled' && !body.roleGrantError) {
+          if (body.verified && body.status === 'fulfilled') {
             var utrNote = body.utr ? ' (UTR ' + body.utr + ')' : '';
-            setProofStatus('Payment verified automatically' + utrNote + ' — your role & perks are now active on Discord!', 'ok');
-            if (window.chaiToast) window.chaiToast('Payment verified & role assigned on Discord!');
+            if (body.roleGrantError) {
+              setProofStatus('Payment verified' + utrNote + ', but role assignment reported: ' + body.roleGrantError, 'err');
+            } else {
+              fulfilledCleanly = true;
+              setProofStatus('Payment verified automatically' + utrNote + ' — your role & perks are now active on Discord!', 'ok');
+              if (window.chaiToast) window.chaiToast('Payment verified & role assigned on Discord!');
+            }
           } else {
             var reason = Array.isArray(body.verificationFailures) && body.verificationFailures.length
               ? ' (' + body.verificationFailures[0] + ')'
@@ -370,9 +437,12 @@
             pollOrderUntilConfirmed(activeOrderId);
           }
         } catch (err) {
-          setProofStatus("Couldn't send that one — try again, or post it in #payment-proof on Discord.", 'err');
+          var msg = (err && err.serverMessage)
+            ? ('Upload failed: ' + err.serverMessage)
+            : "Couldn't send that one — try again, or post it in #payment-proof on Discord.";
+          setProofStatus(msg, 'err');
         } finally {
-          proofSend.disabled = false;
+          proofSend.disabled = fulfilledCleanly;
         }
       };
       reader.onerror = function () {
@@ -415,9 +485,14 @@
     }, 3000);
   }
 
-  function closeModal() {
+  function closeModal(restoreFocus) {
     stopOrderPoll();
-    if (modal) modal.classList.remove('open');
+    if (modal && modal.classList.contains('open')) {
+      modal.classList.remove('open');
+      if (restoreFocus !== false && lastModalTrigger && typeof lastModalTrigger.focus === 'function') {
+        try { lastModalTrigger.focus(); } catch (e) {}
+      }
+    }
   }
   if (closeBtn) closeBtn.addEventListener('click', closeModal);
   if (modal) modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
@@ -425,14 +500,10 @@
     if (e.key === 'Escape') { closeModal(); closeAuth(); }
   });
 
-  var gatewayConfigPromise = null;
   var youpiSdkPromises = {};
 
   function getGatewayConfig() {
-    if (!gatewayConfigPromise) {
-      gatewayConfigPromise = api('/api/config').catch(function () { return {}; });
-    }
-    return gatewayConfigPromise;
+    return loadServerConfig();
   }
 
   function hydrateShopPrices(prices) {
@@ -443,14 +514,17 @@
       if (!Number.isFinite(paise) || paise <= 0) return;
       var formatted = '₹' + (paise / 100).toLocaleString('en-IN');
       btn.setAttribute('data-price', formatted);
-      var itemLabel = btn.getAttribute('data-item') || '';
-      if (btn.textContent.indexOf('Claim ') !== -1 && itemLabel) {
-        btn.textContent = 'Claim ' + itemLabel + ' · ' + formatted;
+      if (/₹[\d,]+/.test(btn.textContent)) {
+        btn.textContent = btn.textContent.replace(/₹[\d,]+/g, formatted);
       }
       var card = btn.closest('.shop-item, .shop-card');
       if (card) {
         var rowPrice = card.querySelector('.shop-row-price span:first-child, .shop-price .amount');
         if (rowPrice) rowPrice.textContent = formatted;
+        var rosterRole = card.querySelector('.wb-roster-role');
+        if (rosterRole && /₹[\d,]+/.test(rosterRole.textContent)) {
+          rosterRole.textContent = rosterRole.textContent.replace(/₹[\d,]+/g, formatted);
+        }
       }
     });
   }
@@ -516,6 +590,7 @@
   }
 
   async function startCheckout(btn) {
+    if (checkoutInFlight) return;
     var itemId = btn.getAttribute('data-item-id');
     if (!backendConfigured()) {
       openPayModal(btn.getAttribute('data-item'), btn.getAttribute('data-price'), null);
@@ -528,7 +603,12 @@
       return;
     }
 
-    await startManualFallback(btn, itemId);
+    checkoutInFlight = true;
+    try {
+      await startManualFallback(btn, itemId);
+    } finally {
+      checkoutInFlight = false;
+    }
   }
 
   getGatewayConfig().then(function (cfg) {

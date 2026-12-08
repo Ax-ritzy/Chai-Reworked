@@ -6,7 +6,11 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "test": "node --test --test-force-exit tests/backend.unit.test.js tests/backend.api.test.js tests/frontend.test.js",
+    "test:backend": "node --test --test-force-exit tests/backend.unit.test.js tests/backend.api.test.js",
+    "test:frontend": "node --test tests/frontend.test.js",
+    "test:ocr": "node tests/verify-proof-ocr.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

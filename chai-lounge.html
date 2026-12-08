@@ -9,7 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,500;1,9..144,600&family=Work+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="public/styles/tokens.css">
 <link rel="stylesheet" href="public/styles/base.css">
-<link rel="stylesheet" href="public/styles/lounge.css">
+<link rel="stylesheet" href="public/styles/legacy-lounge.css">
 </head>
 <body id="top">
 <script>
@@ -626,7 +626,7 @@
       <div class="proof-preview-wrap" id="proofPreviewWrap">
         <img id="proofPreviewImg" alt="Selected payment screenshot preview">
       </div>
-      <input type="file" id="proofFile" accept="image/*" hidden>
+      <input type="file" id="proofFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
       <button class="proof-send" id="proofSend" type="button">Send proof</button>
       <p class="proof-status" id="proofStatus" aria-live="polite"></p>
     </div>
@@ -638,7 +638,11 @@
 <script src="public/vendor/lucide.min.js"></script>
 <script src="public/vendor/anime.umd.min.js"></script>
 <script>
-  window.CHAI_BACKEND_URL = (location.protocol === 'file:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1') ? 'http://localhost:3000' : (location.hostname.endsWith('.onrender.com') ? location.origin : 'https://api.chailounge.fun');
+  window.CHAI_BACKEND_URL = location.protocol === 'file:'
+    ? 'http://localhost:3000'
+    : ((location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+        ? (['5500', '5501', '8080', '5173', '4173'].indexOf(location.port) !== -1 ? 'http://localhost:3000' : location.origin)
+        : (location.hostname.endsWith('.onrender.com') ? location.origin : 'https://api.chailounge.fun'));
 </script>
 <script src="public/js/nav.js"></script>
 <script src="public/js/lounge-ui.js"></script>

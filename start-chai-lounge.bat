@@ -38,12 +38,34 @@ if not exist ".env" (
   echo [2/3] .env configuration found.
 )
 
-echo [3/3] Starting Chai Lounge on http://localhost:3000 ...
+set "CHAI_PORT=3000"
+if exist ".env" (
+  for /f "usebackq tokens=1,* delims==" %%A in (".env") do (
+    if /i "%%A"=="PORT" if not "%%B"=="" set "CHAI_PORT=%%B"
+  )
+)
+
+netstat -ano -p tcp | findstr /R /C:":%CHAI_PORT% .*LISTENING" >nul 2>&1
+if not errorlevel 1 (
+  echo [WARN] Port %CHAI_PORT% is already in use.
+  echo        Opening http://localhost:%CHAI_PORT%/ instead of launching a duplicate server.
+  start "" "http://localhost:%CHAI_PORT%/"
+  pause
+  exit /b 0
+)
+
+echo [3/3] Starting Chai Lounge on http://localhost:%CHAI_PORT% ...
 echo       Press Ctrl+C in this window to stop Chai Lounge.
 echo.
 
-start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:3000/"
+start "" cmd /c "timeout /t 2 /nobreak >nul && start http://localhost:%CHAI_PORT%/"
 node server.js
+if errorlevel 1 (
+  echo.
+  echo [ERROR] Chai Lounge server exited with code %errorlevel%.
+  pause
+  exit /b %errorlevel%
+)
 
 echo.
 echo Server stopped.

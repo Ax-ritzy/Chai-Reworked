@@ -48,6 +48,7 @@
         rafId = null;
       }
     }, { passive: true });
+    window.addEventListener('scroll', function () { rect = null; }, { passive: true });
   });
 
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -77,37 +78,45 @@
       }
     }
 
-    runAnim('.hero-status-row', {
-      translate: ['0 10px', '0 0'],
-      opacity: [0, 1],
-      duration: 500,
-      ease: SILK_EASE
-    });
+    if (document.querySelector('.hero-status-row')) {
+      runAnim('.hero-status-row', {
+        translate: ['0 10px', '0 0'],
+        opacity: [0, 1],
+        duration: 500,
+        ease: SILK_EASE
+      });
+    }
 
-    runAnim('.hero p.sub', {
-      translate: ['0 12px', '0 0'],
-      opacity: [0, 1],
-      duration: 520,
-      delay: 110,
-      ease: SILK_EASE
-    });
+    if (document.querySelector('.hero p.sub')) {
+      runAnim('.hero p.sub', {
+        translate: ['0 12px', '0 0'],
+        opacity: [0, 1],
+        duration: 520,
+        delay: 110,
+        ease: SILK_EASE
+      });
+    }
 
-    runAnim('.hero-actions', {
-      translate: ['0 12px', '0 0'],
-      opacity: [0, 1],
-      duration: 520,
-      delay: 170,
-      ease: SILK_EASE
-    });
+    if (document.querySelector('.hero-actions')) {
+      runAnim('.hero-actions', {
+        translate: ['0 12px', '0 0'],
+        opacity: [0, 1],
+        duration: 520,
+        delay: 170,
+        ease: SILK_EASE
+      });
+    }
 
-    runAnim('.discord-console', {
-      translate: ['0 14px', '0 0'],
-      scale: [0.985, 1],
-      opacity: [0, 1],
-      duration: 560,
-      delay: 80,
-      ease: SILK_EASE
-    });
+    if (document.querySelector('.discord-console')) {
+      runAnim('.discord-console', {
+        translate: ['0 14px', '0 0'],
+        scale: [0.985, 1],
+        opacity: [0, 1],
+        duration: 560,
+        delay: 80,
+        ease: SILK_EASE
+      });
+    }
   } catch (err) {
     // Graceful degradation
   }

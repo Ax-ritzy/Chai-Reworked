@@ -92,7 +92,7 @@ body {
   user-select: none;
   -webkit-user-select: none;
   cursor: default;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color 0.32s ease, color 0.32s ease;
 }
 
@@ -146,6 +146,14 @@ html.is-theme-spreading,
 html.is-theme-spreading body,
 html.is-theme-spreading * {
   transition: none !important;
+}
+
+::view-transition,
+::view-transition-group(*),
+::view-transition-image-pair(*),
+::view-transition-old(root),
+::view-transition-new(root) {
+  pointer-events: none !important;
 }
 
 ::view-transition-old(root),
@@ -858,6 +866,26 @@ section[id], div[id] { scroll-margin-top: 76px; }
 :root[data-theme="milk"] .ticket-stub {
   border-left-color: rgba(253, 245, 231, 0.45);
 }
+.ticket--dark {
+  background: #1a1008;
+  color: #efe1c6;
+}
+.ticket--dark:hover {
+  background: #2b1b0f;
+}
+.ticket--dark .ticket-stub {
+  border-left-color: rgba(239, 225, 198, 0.35);
+}
+:root[data-theme="milk"] .ticket--dark {
+  background: #dfab3f;
+  color: #160c05;
+}
+:root[data-theme="milk"] .ticket--dark:hover {
+  background: #efc05b;
+}
+:root[data-theme="milk"] .ticket--dark .ticket-stub {
+  border-left-color: rgba(22, 12, 5, 0.38);
+}
 
 /* Laptop 1024x768 comfort fit */
 @media (max-width: 1100px) and (min-width: 821px) {
@@ -963,6 +991,7 @@ section[id], div[id] { scroll-margin-top: 76px; }
   position: relative;
   width: 100%;
   background: var(--bg);
+  isolation: isolate;
 }
 
 .view-layer[data-view="brewing"] { background: var(--bg-salon); }
@@ -2144,6 +2173,13 @@ section[id], div[id] { scroll-margin-top: 76px; }
   box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
 }
 .custom-color-picker[hidden] { display: none; }
+@media (max-width: 520px) {
+  .custom-color-picker {
+    inset-inline-end: auto;
+    inset-inline-start: 0;
+    max-width: calc(100vw - 48px);
+  }
+}
 
 .cp-sat-box {
   position: relative;
@@ -2855,7 +2891,7 @@ section[id], div[id] { scroll-margin-top: 76px; }
 }
 
 .vc-card {
-  background: var(--panel);
+  background: var(--bg-walnut);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm, 10px);
   padding: 18px 20px;
@@ -2949,6 +2985,10 @@ section[id], div[id] { scroll-margin-top: 76px; }
   border: 1px solid rgba(248, 113, 113, 0.45);
   border-radius: 4px;
   padding: 1px 5px;
+}
+:root[data-theme="milk"] .vc-flag-live {
+  color: #9b1c1c;
+  border-color: rgba(155, 28, 28, 0.45);
 }
 
 .vc-empty {
@@ -3058,8 +3098,12 @@ section[id], div[id] { scroll-margin-top: 76px; }
   position: relative;
   width: 100%;
   max-width: 460px;
+  max-height: 92dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--bg-walnut);
   border: 1px solid var(--line-strong);
+  border-radius: 8px;
   padding: 32px 28px;
   color: var(--ink);
 }
@@ -3147,11 +3191,17 @@ section[id], div[id] { scroll-margin-top: 76px; }
   text-decoration: none;
   cursor: pointer;
 }
+.proof-send:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
 .modal-note, .auth-sub, .auth-status-line, .proof-status {
   font-size: 13.5px;
   color: var(--ink-muted);
   line-height: 1.55;
 }
+.proof-status.ok { color: var(--ok); }
+.proof-status.err { color: var(--spice); }
 .auth-status-line:not(:empty) {
   margin: 14px 0 0;
   padding: 10px 12px;
@@ -3177,6 +3227,12 @@ section[id], div[id] { scroll-margin-top: 76px; }
   font-size: 11.5px;
   color: var(--ink-muted);
   cursor: pointer;
+  transition: border-color 0.18s ease, background-color 0.18s ease, color 0.18s ease;
+}
+.proof-file.drag-over {
+  border-color: var(--gold);
+  background: var(--hover-tint);
+  color: var(--ink);
 }
 .proof-preview-wrap { display: none; justify-content: center; margin-top: 4px; }
 .proof-preview-wrap.visible { display: flex; }
@@ -3198,6 +3254,7 @@ section[id], div[id] { scroll-margin-top: 76px; }
   transition: opacity 0.2s ease, transform 0.2s var(--ease-editorial);
 }
 .toast.show { opacity: 1; transform: translateY(0); }
+.toast.err { border-color: var(--spice); }
 
 /* Live Discord #roleGroups rendered by members.js */
 .role-groups { border-top: 1px solid var(--line-strong); }
@@ -3337,5 +3394,5 @@ section[id], div[id] { scroll-margin-top: 76px; }
 }
 .member-empty .nav-cta:hover {
   background: var(--gold);
-  color: #140b06;
+  color: var(--gold-ink);
 }
