@@ -25,6 +25,8 @@
   var proofPreviewWrap = document.getElementById('proofPreviewWrap');
   var proofPreviewImg = document.getElementById('proofPreviewImg');
   var proofSend = document.getElementById('proofSend');
+  var proofSliderLabel = document.getElementById('proofSliderLabel');
+  var proofSliderKnob = document.getElementById('proofSliderKnob');
   var proofStatus = document.getElementById('proofStatus');
   var stepPay = document.getElementById('stepPay');
   var stepProof = document.getElementById('stepProof');
@@ -340,7 +342,7 @@
     if (modalItem) modalItem.textContent = itemName;
     if (modalPrice) modalPrice.textContent = priceText;
     currentOrderId = orderId;
-    if (proofSend) proofSend.disabled = false;
+    resetProofSlider();
     resetSelectedFile();
     setProofStatus('', '');
     if (modal) modal.classList.add('open');
@@ -378,79 +380,258 @@
     });
   }
 
-  if (proofSend) {
-    proofSend.addEventListener('click', function () {
-      var f = selectedFile || (proofFile && proofFile.files[0]);
-      if (!currentOrderId) { setProofStatus('Start a purchase first.', 'err'); return; }
-      if (!f) { setProofStatus('Attach your payment screenshot first.', 'err'); return; }
-      if (!isAllowedProofMime(f.type)) { setProofStatus('Please select a PNG, JPG, WebP, or GIF screenshot.', 'err'); return; }
-      if (f.size > 5 * 1024 * 1024) { setProofStatus('Screenshot is over 5 MB — please send a smaller image.', 'err'); return; }
-      if (!backendConfigured()) {
-        setProofStatus('Proof upload is not connected yet — post the screenshot in #payment-proof on Discord.', 'err');
-        return;
-      }
+  var isSliderControl = Boolean(proofSend && proofSend.classList && proofSend.classList.contains('proof-slider'));
+  var sliderProgress = 0;
+  var sliderBusy = false;
+  var sliderDone = false;
+  var activeSlidePointer = null;
+  var slideStartClientX = 0;
+  var slideMovedPx = 0;
+  var slideMaxTravel = 240;
+  var nudgeTimer = null;
+  var SLIDE_MOVE_THRESHOLD = 0.98;
+  var SLIDE_RELEASE_THRESHOLD = 0.94;
 
+  function getSliderMaxTravel() {
+    if (!proofSend) return 240;
+    var trackRect = typeof proofSend.getBoundingClientRect === 'function' ? proofSend.getBoundingClientRect() : null;
+    var trackWidth = (trackRect && trackRect.width > 0) ? trackRect.width : (proofSend.offsetWidth || 300);
+    var knobRect = (proofSliderKnob && typeof proofSliderKnob.getBoundingClientRect === 'function')
+      ? proofSliderKnob.getBoundingClientRect()
+      : null;
+    var knobWidth = (knobRect && knobRect.width > 0)
+      ? knobRect.width
+      : ((proofSliderKnob && proofSliderKnob.offsetWidth) || 40);
+    return Math.max(trackWidth - knobWidth - 8, 1);
+  }
+
+  function setSliderProgress(progress, labelText) {
+    if (!proofSend) return;
+    sliderProgress = Math.max(0, Math.min(1, Number(progress) || 0));
+    if (!isSliderControl) return;
+    var travel = getSliderMaxTravel();
+    var px = Math.round(sliderProgress * travel);
+    var labelOpacity = (sliderBusy || sliderDone) ? 1 : Math.max(0, 1 - sliderProgress * 1.8);
+    if (proofSend.style && typeof proofSend.style.setProperty === 'function') {
+      proofSend.style.setProperty('--slide-x', px + 'px');
+      proofSend.style.setProperty('--slide-label-opacity', labelOpacity.toFixed(2));
+    }
+    proofSend.setAttribute('aria-valuenow', String(Math.round(sliderProgress * 100)));
+    if (proofSliderLabel && labelText !== undefined) {
+      proofSliderLabel.textContent = labelText;
+    }
+  }
+
+  function resetProofSlider() {
+    sliderBusy = false;
+    sliderDone = false;
+    activeSlidePointer = null;
+    if (!proofSend) return;
+    if (!isSliderControl) {
+      proofSend.disabled = false;
+      return;
+    }
+    proofSend.classList.remove('is-dragging', 'is-sending', 'is-done', 'is-nudge');
+    proofSend.setAttribute('aria-disabled', 'false');
+    setSliderProgress(0, 'Slide to send proof');
+  }
+
+  function nudgeSliderHint() {
+    var f = selectedFile || (proofFile && proofFile.files[0]);
+    if (!f) {
+      setProofStatus('Attach your payment screenshot first.', 'err');
+    } else {
+      setProofStatus('Slide all the way right to send proof.', '');
+    }
+    if (!proofSend || !isSliderControl) return;
+    proofSend.classList.remove('is-nudge');
+    void proofSend.offsetWidth;
+    proofSend.classList.add('is-nudge');
+    if (nudgeTimer) clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(function () {
+      if (proofSend) proofSend.classList.remove('is-nudge');
+    }, 450);
+  }
+
+  function submitProof() {
+    if (!proofSend || sliderBusy || sliderDone) return;
+    var f = selectedFile || (proofFile && proofFile.files[0]);
+    if (!currentOrderId) { resetProofSlider(); setProofStatus('Start a purchase first.', 'err'); return; }
+    if (!f) { resetProofSlider(); setProofStatus('Attach your payment screenshot first.', 'err'); return; }
+    if (!isAllowedProofMime(f.type)) { resetProofSlider(); setProofStatus('Please select a PNG, JPG, WebP, or GIF screenshot.', 'err'); return; }
+    if (f.size > 5 * 1024 * 1024) { resetProofSlider(); setProofStatus('Screenshot is over 5 MB — please send a smaller image.', 'err'); return; }
+    if (!backendConfigured()) {
+      resetProofSlider();
+      setProofStatus('Proof upload is not connected yet — post the screenshot in #payment-proof on Discord.', 'err');
+      return;
+    }
+
+    sliderBusy = true;
+    if (isSliderControl) {
+      proofSend.classList.remove('is-dragging', 'is-nudge');
+      proofSend.classList.add('is-sending');
+      proofSend.setAttribute('aria-disabled', 'true');
+      setSliderProgress(1, 'Verifying proof…');
+    } else {
       proofSend.disabled = true;
-      setProofStatus('Verifying & uploading payment proof…', '');
-      var activeOrderId = currentOrderId;
-      var reader = new FileReader();
-      reader.onload = async function () {
-        var fulfilledCleanly = false;
-        try {
-          var base64 = String(reader.result || '').split(',')[1];
-          if (!base64) {
-            setProofStatus("Couldn't read that file — try a different screenshot.", 'err');
-            return;
-          }
-          var body = await api('/api/payment-proof', {
-            method: 'POST',
-            body: JSON.stringify({ orderId: activeOrderId, mimeType: f.type, data: base64 })
-          });
-          if (body.__status === 401) {
-            setToken(null);
-            currentUser = null;
-            renderNav();
-            setProofStatus('Your login expired — log in with Discord again.', 'err');
-            return;
-          }
-          if (body.__status >= 400) {
-            var err = new Error(body.error || 'upload failed');
-            err.serverMessage = body.error || null;
-            throw err;
-          }
-          resetSelectedFile();
-          if (body.verified && body.status === 'fulfilled') {
-            var utrNote = body.utr ? ' (UTR ' + body.utr + ')' : '';
-            if (body.roleGrantError) {
-              setProofStatus('Payment verified' + utrNote + ', but role assignment reported: ' + body.roleGrantError, 'err');
-            } else {
-              fulfilledCleanly = true;
-              setProofStatus('Payment verified automatically' + utrNote + ' — your role & perks are now active on Discord!', 'ok');
-              if (window.chaiToast) window.chaiToast('Payment verified & role assigned on Discord!');
-            }
-          } else {
-            var reason = Array.isArray(body.verificationFailures) && body.verificationFailures.length
-              ? ' (' + body.verificationFailures[0] + ')'
-              : '';
-            setProofStatus('Proof sent to Discord Payment Logs for confirmation' + reason + '.', 'ok');
-            if (window.chaiToast) window.chaiToast('Payment proof sent to Payment Logs!');
-            pollOrderUntilConfirmed(activeOrderId);
-          }
-        } catch (err) {
-          var msg = (err && err.serverMessage)
-            ? ('Upload failed: ' + err.serverMessage)
-            : "Couldn't send that one — try again, or post it in #payment-proof on Discord.";
-          setProofStatus(msg, 'err');
-        } finally {
-          proofSend.disabled = fulfilledCleanly;
+    }
+    setProofStatus('Verifying & uploading payment proof…', '');
+    var activeOrderId = currentOrderId;
+    var reader = new FileReader();
+    reader.onload = async function () {
+      var fulfilledCleanly = false;
+      try {
+        var base64 = String(reader.result || '').split(',')[1];
+        if (!base64) {
+          setProofStatus("Couldn't read that file — try a different screenshot.", 'err');
+          return;
         }
-      };
-      reader.onerror = function () {
-        proofSend.disabled = false;
-        setProofStatus("Couldn't read that file — try a different screenshot.", 'err');
-      };
-      reader.readAsDataURL(f);
-    });
+        var body = await api('/api/payment-proof', {
+          method: 'POST',
+          body: JSON.stringify({ orderId: activeOrderId, mimeType: f.type, data: base64 })
+        });
+        if (body.__status === 401) {
+          setToken(null);
+          currentUser = null;
+          renderNav();
+          setProofStatus('Your login expired — log in with Discord again.', 'err');
+          return;
+        }
+        if (body.__status >= 400) {
+          var err = new Error(body.error || 'upload failed');
+          err.serverMessage = body.error || null;
+          throw err;
+        }
+        resetSelectedFile();
+        if (body.verified && body.status === 'fulfilled') {
+          var utrNote = body.utr ? ' (UTR ' + body.utr + ')' : '';
+          if (body.roleGrantError) {
+            setProofStatus('Payment verified' + utrNote + ', but role assignment reported: ' + body.roleGrantError, 'err');
+          } else {
+            fulfilledCleanly = true;
+            setProofStatus('Payment verified automatically' + utrNote + ' — your role & perks are now active on Discord!', 'ok');
+            if (window.chaiToast) window.chaiToast('Payment verified & role assigned on Discord!');
+          }
+        } else {
+          var reason = Array.isArray(body.verificationFailures) && body.verificationFailures.length
+            ? ' (' + body.verificationFailures[0] + ')'
+            : '';
+          setProofStatus('Proof sent to Discord Payment Logs for confirmation' + reason + '.', 'ok');
+          if (window.chaiToast) window.chaiToast('Payment proof sent to Payment Logs!');
+          pollOrderUntilConfirmed(activeOrderId);
+        }
+      } catch (err) {
+        var msg = (err && err.serverMessage)
+          ? ('Upload failed: ' + err.serverMessage)
+          : "Couldn't send that one — try again, or post it in #payment-proof on Discord.";
+        setProofStatus(msg, 'err');
+      } finally {
+        sliderBusy = false;
+        if (fulfilledCleanly) {
+          sliderDone = true;
+          if (isSliderControl) {
+            proofSend.classList.remove('is-sending');
+            proofSend.classList.add('is-done');
+            proofSend.setAttribute('aria-disabled', 'true');
+            setSliderProgress(1, 'Verified · Perks active');
+          } else {
+            proofSend.disabled = true;
+          }
+        } else {
+          resetProofSlider();
+        }
+      }
+    };
+    reader.onerror = function () {
+      resetProofSlider();
+      setProofStatus("Couldn't read that file — try a different screenshot.", 'err');
+    };
+    reader.readAsDataURL(f);
+  }
+
+  function commitOrResetSlide(shouldSubmit) {
+    activeSlidePointer = null;
+    if (proofSend && isSliderControl) proofSend.classList.remove('is-dragging');
+    if (shouldSubmit) {
+      submitProof();
+      return;
+    }
+    var wasTap = slideMovedPx < 6;
+    setSliderProgress(0, 'Slide to send proof');
+    if (wasTap) nudgeSliderHint();
+  }
+
+  function handleSlideMove(e) {
+    if (activeSlidePointer === null || sliderBusy || sliderDone) return;
+    if (e.pointerId !== undefined && e.pointerId !== activeSlidePointer) return;
+    var clientX = typeof e.clientX === 'number' ? e.clientX : slideStartClientX;
+    var dx = Math.max(0, clientX - slideStartClientX);
+    if (dx > slideMovedPx) slideMovedPx = dx;
+    var prog = Math.min(1, dx / slideMaxTravel);
+    setSliderProgress(prog);
+    if (prog >= SLIDE_MOVE_THRESHOLD) {
+      commitOrResetSlide(true);
+    }
+  }
+
+  function handleSlideEnd(e) {
+    if (activeSlidePointer === null) return;
+    if (e && e.pointerId !== undefined && e.pointerId !== activeSlidePointer) return;
+    var finalProg = sliderProgress;
+    if (e && typeof e.clientX === 'number') {
+      var dx = Math.max(0, e.clientX - slideStartClientX);
+      if (dx > slideMovedPx) slideMovedPx = dx;
+      finalProg = Math.max(finalProg, Math.min(1, dx / slideMaxTravel));
+    }
+    var cancelled = Boolean(e && e.type === 'pointercancel');
+    commitOrResetSlide(!cancelled && finalProg >= SLIDE_RELEASE_THRESHOLD);
+  }
+
+  if (proofSend) {
+    if (isSliderControl) {
+      resetProofSlider();
+      proofSend.addEventListener('pointerdown', function (e) {
+        if (sliderBusy || sliderDone) return;
+        if (e.button !== undefined && e.button !== 0) return;
+        if (typeof e.preventDefault === 'function') e.preventDefault();
+        activeSlidePointer = e.pointerId !== undefined ? e.pointerId : 'mouse';
+        slideStartClientX = typeof e.clientX === 'number' ? e.clientX : 0;
+        slideMovedPx = 0;
+        slideMaxTravel = getSliderMaxTravel();
+        proofSend.classList.remove('is-nudge');
+        proofSend.classList.add('is-dragging');
+        if (e.pointerId !== undefined && typeof proofSend.setPointerCapture === 'function') {
+          try { proofSend.setPointerCapture(e.pointerId); } catch (err) {}
+        }
+      });
+      proofSend.addEventListener('pointermove', handleSlideMove);
+      proofSend.addEventListener('pointerup', handleSlideEnd);
+      proofSend.addEventListener('pointercancel', handleSlideEnd);
+      document.addEventListener('pointermove', handleSlideMove);
+      document.addEventListener('pointerup', handleSlideEnd);
+      document.addEventListener('pointercancel', handleSlideEnd);
+      proofSend.addEventListener('keydown', function (e) {
+        if (sliderBusy || sliderDone) return;
+        if (e.key === 'ArrowRight') {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          var nextProg = Math.min(1, sliderProgress + 0.16);
+          setSliderProgress(nextProg);
+          if (nextProg >= SLIDE_RELEASE_THRESHOLD) submitProof();
+        } else if (e.key === 'End') {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          setSliderProgress(1);
+          submitProof();
+        } else if (e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'Escape') {
+          if (e.key !== 'Escape' && typeof e.preventDefault === 'function') e.preventDefault();
+          setSliderProgress(0, 'Slide to send proof');
+        } else if (e.key === 'Enter' || e.key === ' ') {
+          if (typeof e.preventDefault === 'function') e.preventDefault();
+          nudgeSliderHint();
+        }
+      });
+    } else {
+      proofSend.addEventListener('click', submitProof);
+    }
   }
 
   var pollTimer = null;

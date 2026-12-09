@@ -192,6 +192,7 @@
     if (instant || !fromLayer || !fromRect || typeof toLayer.animate !== 'function') {
       settleAllLayers(targetId);
       if (opts.scrollToTop !== false) window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      if (typeof window.chaiOnViewSwitch === 'function') window.chaiOnViewSwitch(toLayer, targetId);
       return true;
     }
 
@@ -209,6 +210,7 @@
       if (opts.scrollToTop !== false) {
         window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
       }
+      if (typeof window.chaiOnViewSwitch === 'function') window.chaiOnViewSwitch(toLayer, targetId);
 
       var compactAnim = toLayer.animate([
         { opacity: 0.2, transform: 'translate3d(' + (forward ? 16 : -16) + 'px, 8px, 0)' },
@@ -240,6 +242,7 @@
     if (opts.scrollToTop !== false) {
       window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     }
+    if (typeof window.chaiOnViewSwitch === 'function') window.chaiOnViewSwitch(toLayer, targetId);
 
     var stageH = Math.max(window.innerHeight, toLayer.offsetHeight || window.innerHeight);
     var cornerY = Math.max(240, Math.min(window.innerHeight - 64, toLayer.offsetHeight || window.innerHeight));

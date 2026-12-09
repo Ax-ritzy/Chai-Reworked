@@ -77,7 +77,8 @@ describe('Frontend static, syntax, asset, and CSS integrity', () => {
       'navAuth', 'mobileNavAuth', 'authModal', 'authClose', 'authStatus', 'discordLogin',
       'payModal', 'modalItem', 'modalPrice', 'modalClose', 'modalUpiRow', 'upiHandleText',
       'proofBox', 'proofDropLabel', 'proofFile', 'proofFileName', 'proofPreviewWrap',
-      'proofPreviewImg', 'proofSend', 'proofStatus', 'stepPay', 'stepProof',
+      'proofPreviewImg', 'proofSend', 'proofSliderFill', 'proofSliderLabel', 'proofSliderKnob',
+      'proofStatus', 'stepPay', 'stepProof',
       'statOnline', 'statMembers', 'heroLiveCount', 'roleGroups', 'memberSearch',
       'vcLiveGrid', 'vcLiveSummary', 'chaiRitual', 'ritualVideoStage', 'ritualVideo',
       'replayRitualBtn', 'footerReplayRitualBtn', 'shopGrid', 'brewTitle', 'brewNote',
@@ -364,7 +365,14 @@ describe('Frontend JS behavior in simulated DOM', () => {
       const proofFileName = sb.addEl('span', { id: 'proofFileName' }, payModal);
       sb.addEl('div', { id: 'proofPreviewWrap' }, payModal);
       sb.addEl('img', { id: 'proofPreviewImg' }, payModal);
-      const proofSend = sb.addEl('button', { id: 'proofSend', type: 'button' }, payModal);
+      const proofSend = sb.addEl('div', { id: 'proofSend', class: 'proof-slider', role: 'slider' }, payModal);
+      proofSend.offsetWidth = 300;
+      proofSend.getBoundingClientRect = () => ({ left: 0, top: 0, width: 300, height: 48, right: 300, bottom: 48 });
+      sb.addEl('div', { id: 'proofSliderFill', class: 'proof-slider-fill' }, proofSend);
+      const proofSliderLabel = sb.addEl('span', { id: 'proofSliderLabel', class: 'proof-slider-label', textContent: 'Slide to send proof' }, proofSend);
+      const proofSliderKnob = sb.addEl('div', { id: 'proofSliderKnob', class: 'proof-slider-knob' }, proofSend);
+      proofSliderKnob.offsetWidth = 40;
+      proofSliderKnob.getBoundingClientRect = () => ({ left: 3, top: 3, width: 40, height: 40, right: 43, bottom: 43 });
       const proofStatus = sb.addEl('p', { id: 'proofStatus' }, payModal);
       sb.addEl('span', { id: 'stepPay' }, payModal);
       sb.addEl('span', { id: 'stepProof' }, payModal);
@@ -432,8 +440,9 @@ describe('Frontend JS behavior in simulated DOM', () => {
       proofFile.dispatchEvent({ type: 'change' });
       assert.match(proofStatus.textContent, /PNG, JPG, WebP, or GIF/i);
 
-      // Clicking proofSend now must NOT upload the stale receipt.png
-      proofSend.click();
+      // Swiping proofSend all the way right with no valid file must NOT upload stale receipt.png
+      proofSend.dispatchEvent({ type: 'pointerdown', pointerId: 1, button: 0, clientX: 20 });
+      proofSend.dispatchEvent({ type: 'pointerup', pointerId: 1, clientX: 280 });
       assert.match(proofStatus.textContent, /Attach your payment screenshot first/i);
 
       // Reject > 5 MB file
@@ -441,13 +450,40 @@ describe('Frontend JS behavior in simulated DOM', () => {
       proofFile.dispatchEvent({ type: 'change' });
       assert.match(proofStatus.textContent, /over 5 MB/i);
 
-      // Accept valid PNG and submit
+      // Accept valid PNG: tap without sliding and partial 50% swipe must NOT submit
       proofFile.files = [{ name: 'receipt.png', type: 'image/png', size: 2048 }];
       proofFile.dispatchEvent({ type: 'change' });
       assert.equal(proofFileName.textContent, 'receipt.png');
 
-      proofSend.click();
+      let proofPosted = false;
+      const origFetch = sb.window.fetch;
+      sb.window.fetch = async (u, o) => {
+        if (String(u).includes('/api/payment-proof')) proofPosted = true;
+        return origFetch(u, o);
+      };
+
+      // Tap without drag (< 6px) must nudge, not submit
+      proofSend.dispatchEvent({ type: 'pointerdown', pointerId: 2, button: 0, clientX: 20 });
+      proofSend.dispatchEvent({ type: 'pointerup', pointerId: 2, clientX: 22 });
+      assert.equal(proofPosted, false);
+      assert.match(proofStatus.textContent, /Slide all the way right/i);
+      assert.equal(proofSend.getAttribute('aria-valuenow'), '0');
+
+      // Partial 50% swipe must spring back and NOT submit
+      proofSend.dispatchEvent({ type: 'pointerdown', pointerId: 3, button: 0, clientX: 20 });
+      proofSend.dispatchEvent({ type: 'pointermove', pointerId: 3, clientX: 146 });
+      assert.equal(proofPosted, false);
+      proofSend.dispatchEvent({ type: 'pointerup', pointerId: 3, clientX: 146 });
+      assert.equal(proofPosted, false);
+      assert.equal(proofSend.getAttribute('aria-valuenow'), '0');
+
+      // Complete 100% swipe across full track submits proof and locks slider when verified
+      proofSend.dispatchEvent({ type: 'pointerdown', pointerId: 4, button: 0, clientX: 20 });
+      proofSend.dispatchEvent({ type: 'pointermove', pointerId: 4, clientX: 280 });
       await new Promise((r) => setTimeout(r, 30));
+      assert.equal(proofPosted, true);
+      assert.ok(proofSend.classList.contains('is-done'));
+      assert.equal(proofSliderLabel.textContent, 'Verified · Perks active');
       assert.match(proofStatus.textContent, /verified automatically/i);
       assert.match(proofStatus.textContent, /123456789012/);
     } finally {
@@ -771,6 +807,143 @@ describe('Frontend JS behavior in simulated DOM', () => {
       assert.ok(vIntro.classList.contains('is-active-view'));
       assert.ok(!vIntro.hasAttribute('hidden'));
       assert.ok(scrollCalls.some((c) => c && c.behavior === 'auto' && c.top === 0));
+    } finally {
+      sb.cleanup();
+    }
+  });
+
+  it('motion.js & ritual.js implement /Wordlightup letter glow, photo dim-to-light hover, scroll blur reveal, and post-reveal blur wave', async () => {
+    const sb = createDomSandbox({ url: 'http://localhost:3000/', reducedMotion: false });
+    try {
+      const masthead = sb.addEl('header', { id: 'masthead' });
+      const viewIntro = sb.addEl('div', { id: 'view-intro', class: 'view-layer is-active-view' });
+      const heroCanvas = sb.addEl('div', { class: 'hero-canvas' }, viewIntro);
+      sb.addEl('div', { class: 'hero-meta-bar' }, heroCanvas);
+      const heroDisplay = sb.addEl('h1', { class: 'hero-display' }, heroCanvas);
+      const heroLine = sb.addEl('span', { class: 'hero-line hero-line--top' }, heroDisplay);
+      sb.addEl('strong', { textContent: 'PULL UP' }, heroLine);
+      const heroPortrait = sb.addEl('figure', { id: 'heroPortrait', class: 'hero-portrait' }, heroCanvas);
+      sb.addEl('img', { src: 'public/assets/hero-kettle.jpg' }, heroPortrait);
+      const heroFloor = sb.addEl('div', { class: 'hero-floor' }, heroCanvas);
+      const copyCol = sb.addEl('div', { class: 'hero-copy-col' }, heroFloor);
+      sb.addEl('p', { textContent: 'Hot cups.' }, copyCol);
+
+      const introSec = sb.addEl('section', { id: 'intro' }, viewIntro);
+      const introSpread = sb.addEl('div', { class: 'intro-spread' }, introSec);
+      const introStmt = sb.addEl('div', { class: 'intro-statement' }, introSpread);
+      const introTitle = sb.addEl('h2', { id: 'intro-title', textContent: 'Every mood' }, introStmt);
+      const offscreenStat = sb.addEl('div', { class: 'stat-datum' }, introStmt);
+      offscreenStat.getBoundingClientRect = () => ({ left: 0, top: 1800, width: 140, height: 60, right: 140, bottom: 1860 });
+
+      const photoPlate = sb.addEl('figure', { class: 'counter-photo-frame photo-plate' }, introSpread);
+      photoPlate.getBoundingClientRect = () => ({ left: 100, top: 200, width: 400, height: 225, right: 500, bottom: 425 });
+      const copyBtn = sb.addEl('button', { class: 'copy-inline' }, introSec);
+      copyBtn.getBoundingClientRect = () => ({ left: 20, top: 1850, width: 140, height: 44, right: 160, bottom: 1894 });
+
+      const ritualOverlay = sb.addEl('div', { id: 'chaiRitual' });
+      sb.addEl('video', { id: 'ritualVideo' }, ritualOverlay);
+      sb.sessionStorage.setItem('chai_ritual_seen', '1');
+
+      const animateCalls = [];
+      const attachAnimSpy = (el) => {
+        el.animate = (keyframes, opts) => {
+          animateCalls.push({ id: el.id || el.className, keyframes, opts });
+          return { onfinish: null, cancel() {} };
+        };
+      };
+      const ctaRow = sb.addEl('div', { class: 'hero-cta-row' }, copyCol);
+      const ticketBtn = sb.addEl('a', { class: 'ticket' }, ctaRow);
+      [masthead, heroPortrait, ticketBtn].forEach(attachAnimSpy);
+
+      let observedTargets = [];
+      let unobservedTargets = [];
+      const ioCallbacks = [];
+      sb.window.IntersectionObserver = class FakeIO {
+        constructor(cb) { ioCallbacks.push(cb); }
+        observe(el) { observedTargets.push(el); }
+        unobserve(el) { unobservedTargets.push(el); }
+      };
+      const emitIO = (entries) => ioCallbacks.forEach((cb) => cb(entries));
+
+      sb.runScript('public/js/motion.js');
+
+      // 1. Scroll blur-to-visible + button zoom-to-position loop (unified live rect source of truth + button observer)
+      assert.equal(offscreenStat.getAttribute('data-scroll-blur'), 'pending');
+      assert.equal(copyBtn.getAttribute('data-btn-zoom'), 'pending');
+      assert.ok(observedTargets.includes(offscreenStat));
+      assert.ok(observedTargets.includes(copyBtn));
+
+      // Move offscreenStat into viewport -> lerp converges smoothly to visible
+      offscreenStat.getBoundingClientRect = () => ({ left: 0, top: 200, width: 140, height: 60, right: 140, bottom: 260 });
+      sb.emitWin('scroll');
+      await new Promise((r) => setTimeout(r, 480));
+      assert.equal(offscreenStat.getAttribute('data-scroll-blur'), 'visible');
+
+      // Move back offscreen -> lerp converges smoothly back to pending
+      offscreenStat.getBoundingClientRect = () => ({ left: 0, top: 1800, width: 140, height: 60, right: 140, bottom: 1860 });
+      sb.emitWin('scroll');
+      await new Promise((r) => setTimeout(r, 480));
+      assert.equal(offscreenStat.getAttribute('data-scroll-blur'), 'pending');
+
+      // Near viewport bottom edge -> progressive partial blur --scroll-vis (0 < vis < 1)
+      offscreenStat.getBoundingClientRect = () => ({ left: 0, top: 730, width: 140, height: 140, right: 140, bottom: 870 });
+      sb.emitWin('scroll');
+      await new Promise((r) => setTimeout(r, 120));
+      const partialVis = Number(offscreenStat.style.getPropertyValue('--scroll-vis'));
+      assert.ok(partialVis > 0 && partialVis < 1, 'Element near viewport edge must show minimal partial blur fade before fully leaving');
+
+      // Button observer loops pending -> visible -> pending -> visible without unobserving
+      emitIO([{ isIntersecting: true, target: copyBtn }]);
+      assert.equal(copyBtn.getAttribute('data-btn-zoom'), 'visible');
+      emitIO([{ isIntersecting: false, target: copyBtn }]);
+      assert.equal(copyBtn.getAttribute('data-btn-zoom'), 'pending');
+      emitIO([{ isIntersecting: true, target: copyBtn }]);
+      assert.equal(copyBtn.getAttribute('data-btn-zoom'), 'visible');
+      assert.equal(unobservedTargets.length, 0, 'Observer must keep watching targets for continuous loop');
+
+      assert.equal(sb.window.chaiPlayGlowFlow(introTitle), true);
+      assert.equal(introTitle.getAttribute('data-glow-flowed'), '1');
+      assert.equal(Number(introTitle.querySelectorAll('.wl-ch')[0].style.getPropertyValue('--wl-glow') || 0), 0);
+      assert.equal(sb.window.chaiPlayGlowFlow(introTitle), false, 'Glow flow must be a one-time animation per wording');
+
+      // 2. Section image dim-to-light hover spotlight updates CSS vars
+      photoPlate.dispatchEvent({ type: 'pointerenter' });
+      photoPlate.dispatchEvent({ type: 'pointermove', clientX: 250, clientY: 310 });
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(photoPlate.classList.contains('is-photo-lit'));
+      assert.equal(photoPlate.style.getPropertyValue('--img-mx'), '150px');
+      assert.equal(photoPlate.style.getPropertyValue('--img-my'), '110px');
+      photoPlate.dispatchEvent({ type: 'pointerleave' });
+      assert.ok(!photoPlate.classList.contains('is-photo-lit'));
+
+      // 3. /Wordlightup splits words/letters cleanly and illuminates ONLY letters within compact ~3-4 char cursor radius (not whole words)
+      const introTitleLong = introTitle;
+      assert.equal(introTitleLong.textContent, 'Every mood');
+      const wordSpans = introTitleLong.querySelectorAll('.wl-word');
+      const chSpans = introTitleLong.querySelectorAll('.wl-ch');
+      assert.equal(wordSpans.length, 2);
+      assert.equal(chSpans.length, 9);
+      chSpans.forEach((ch, idx) => {
+        ch.getBoundingClientRect = () => ({ left: 20 + idx * 28, top: 40, width: 22, height: 36, right: 42 + idx * 28, bottom: 76 });
+      });
+      introSpread.dispatchEvent({ type: 'pointerenter' });
+      introSpread.dispatchEvent({ type: 'pointermove', clientX: 31, clientY: 58 });
+      await new Promise((r) => setTimeout(r, 20));
+      assert.ok(Number(chSpans[0].style.getPropertyValue('--wl-glow')) > 0.7, 'Letter directly under cursor should light up');
+      assert.equal(Number(chSpans[chSpans.length - 1].style.getPropertyValue('--wl-glow') || 0), 0, 'Distant letters outside compact radius must stay unlit');
+      assert.ok(!wordSpans[0].classList.contains('is-word-lit'), 'Whole-word class must NOT light up the entire word');
+
+      // 4. Wave of blur to clear & button zoom-to-position run on Page Introduction after reveal
+      heroDisplay.querySelectorAll('.wl-word').forEach(attachAnimSpy);
+      sb.runScript('public/js/ritual.js');
+      const heroBlurWaves = animateCalls.filter(
+        (c) => Array.isArray(c.keyframes) && c.keyframes.some((kf) => String(kf.filter || '').includes('blur('))
+      );
+      const btnZoomAnims = animateCalls.filter(
+        (c) => c.id === 'ticket' && Array.isArray(c.keyframes) && c.keyframes.some((kf) => String(kf.transform || '').includes('scale('))
+      );
+      assert.ok(heroBlurWaves.length >= 2, 'Expected staggered blur-to-clear wave keyframes after reveal');
+      assert.ok(btnZoomAnims.length >= 1, 'Expected slow fade + zoom-to-position keyframes on buttons');
     } finally {
       sb.cleanup();
     }

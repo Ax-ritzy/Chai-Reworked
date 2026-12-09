@@ -627,7 +627,13 @@
         <img id="proofPreviewImg" alt="Selected payment screenshot preview">
       </div>
       <input type="file" id="proofFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-      <button class="proof-send" id="proofSend" type="button">Send proof</button>
+      <div class="proof-slider" id="proofSend" role="slider" tabindex="0" aria-label="Slide right to send payment proof" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <div class="proof-slider-fill" id="proofSliderFill" aria-hidden="true"></div>
+        <span class="proof-slider-label" id="proofSliderLabel">Slide to send proof</span>
+        <div class="proof-slider-knob" id="proofSliderKnob" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m13 5 7 7-7 7"/></svg>
+        </div>
+      </div>
       <p class="proof-status" id="proofStatus" aria-live="polite"></p>
     </div>
   </div>

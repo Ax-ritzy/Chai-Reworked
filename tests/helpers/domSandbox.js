@@ -60,16 +60,47 @@ function createDomSandbox({
     }
   }
 
+  class FakeTextNode {
+    constructor(text, ownerDoc = null) {
+      this.nodeType = 3;
+      this.ownerDocument = ownerDoc;
+      this.parentNode = null;
+      this.nodeValue = String(text == null ? '' : text);
+    }
+    get textContent() { return this.nodeValue; }
+    set textContent(v) { this.nodeValue = String(v == null ? '' : v); }
+  }
+
+  class FakeFragment {
+    constructor(ownerDoc = null) {
+      this.nodeType = 11;
+      this.ownerDocument = ownerDoc;
+      this._childNodes = [];
+    }
+    get childNodes() { return this._childNodes; }
+    get children() { return this._childNodes.filter((c) => c.nodeType === 1); }
+    appendChild(child) {
+      if (child.nodeType === 11) {
+        for (const c of [...child._childNodes]) this.appendChild(c);
+        child._childNodes = [];
+        return child;
+      }
+      child.parentNode = this;
+      this._childNodes.push(child);
+      return child;
+    }
+  }
+
   class FakeElement {
     constructor(tagName = 'div', ownerDoc = null) {
+      this.nodeType = 1;
       this.tagName = String(tagName).toUpperCase();
       this.ownerDocument = ownerDoc;
-      this.children = [];
+      this._childNodes = [];
       this.parentNode = null;
       this._attrs = new Map();
       this._listeners = new Map();
       this._innerHTML = '';
-      this._textContent = '';
       this.classList = new FakeClassList(this);
       this.dataset = new Proxy({}, {
         get: (_, prop) => {
@@ -127,19 +158,21 @@ function createDomSandbox({
     set src(v) { this._attrs.set('src', String(v)); }
     get href() { return this._attrs.get('href') || ''; }
     set href(v) { this._attrs.set('href', String(v)); }
+    get childNodes() { return this._childNodes; }
+    get children() { return this._childNodes.filter((c) => c.nodeType === 1); }
     get textContent() {
-      if (this._textContent) return this._textContent;
-      return this.children.map((c) => c.textContent).join('');
+      return this._childNodes.map((c) => c.textContent).join('');
     }
     set textContent(v) {
-      this._textContent = String(v == null ? '' : v);
+      const str = String(v == null ? '' : v);
       this._innerHTML = '';
-      this.children = [];
+      this._childNodes = str ? [new FakeTextNode(str, this.ownerDocument)] : [];
+      if (this._childNodes[0]) this._childNodes[0].parentNode = this;
     }
     get innerHTML() { return this._innerHTML; }
     set innerHTML(v) {
       this._innerHTML = String(v == null ? '' : v);
-      this._textContent = '';
+      this._childNodes = [];
     }
     setAttribute(k, v) {
       const key = String(k).toLowerCase();
@@ -160,22 +193,46 @@ function createDomSandbox({
       if (key === 'class') this.classList._syncFromAttr('');
     }
     appendChild(child) {
+      if (child.nodeType === 11) {
+        for (const c of [...child._childNodes]) this.appendChild(c);
+        child._childNodes = [];
+        return child;
+      }
       if (child.parentNode) {
-        const idx = child.parentNode.children.indexOf(child);
-        if (idx !== -1) child.parentNode.children.splice(idx, 1);
+        const idx = child.parentNode._childNodes.indexOf(child);
+        if (idx !== -1) child.parentNode._childNodes.splice(idx, 1);
       }
       child.parentNode = this;
-      this.children.push(child);
+      this._childNodes.push(child);
       return child;
+    }
+    replaceChild(newChild, oldChild) {
+      const idx = this._childNodes.indexOf(oldChild);
+      if (idx === -1) return oldChild;
+      oldChild.parentNode = null;
+      if (newChild.nodeType === 11) {
+        const incoming = [...newChild._childNodes];
+        newChild._childNodes = [];
+        for (const c of incoming) c.parentNode = this;
+        this._childNodes.splice(idx, 1, ...incoming);
+      } else {
+        if (newChild.parentNode) {
+          const pIdx = newChild.parentNode._childNodes.indexOf(newChild);
+          if (pIdx !== -1) newChild.parentNode._childNodes.splice(pIdx, 1);
+        }
+        newChild.parentNode = this;
+        this._childNodes.splice(idx, 1, newChild);
+      }
+      return oldChild;
     }
     prepend(child) {
       if (typeof child === 'string') return;
       if (child.parentNode) {
-        const idx = child.parentNode.children.indexOf(child);
-        if (idx !== -1) child.parentNode.children.splice(idx, 1);
+        const idx = child.parentNode._childNodes.indexOf(child);
+        if (idx !== -1) child.parentNode._childNodes.splice(idx, 1);
       }
       child.parentNode = this;
-      this.children.unshift(child);
+      this._childNodes.unshift(child);
     }
     addEventListener(type, fn) { addListener(this._listeners, type, fn); }
     removeEventListener(type, fn) { removeListener(this._listeners, type, fn); }
@@ -299,6 +356,12 @@ function createDomSandbox({
     hidden: false,
     createElement(tag) {
       return new FakeElement(tag, document);
+    },
+    createTextNode(text) {
+      return new FakeTextNode(text, document);
+    },
+    createDocumentFragment() {
+      return new FakeFragment(document);
     },
     getElementById(id) {
       return documentElement.querySelector('#' + id);

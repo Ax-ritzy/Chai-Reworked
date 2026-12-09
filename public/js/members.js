@@ -182,6 +182,21 @@
 
   function memberMatchesQuery(member, rawQuery) {
     if (!rawQuery) return true;
+    var q = normalizeSearch(rawQuery);
+    if (!q) return true;
+    var qAlnum = q.replace(/[^a-z0-9]/g, '');
+    var qCollapsed = qAlnum.length >= 3 ? collapseRepeats(qAlnum) : '';
+
+    if (member && member._normTokens) {
+      var tokens = member._normTokens;
+      for (var t = 0; t < tokens.length; t++) {
+        var pair = tokens[t];
+        if (pair[0].indexOf(q) !== -1) return true;
+        if (qAlnum.length >= 3 && (pair[0].indexOf(qAlnum) !== -1 || pair[1].indexOf(qCollapsed) !== -1)) return true;
+      }
+      return false;
+    }
+
     var fields = [member && member.username, member && member.displayName, member && member.globalName, member && member.handle];
     for (var i = 0; i < fields.length; i++) {
       if (fields[i] && matchesNormalizedQuery(fields[i], rawQuery)) return true;
@@ -248,12 +263,12 @@
 
     groupsEl.innerHTML = visible.map(function (group) {
       var color = safeColor(group.color);
-      var rows = group.members.map(function (m) {
+    var rows = group.members.map(function (m) {
         var avatar = safeAvatar(m.avatar);
         return (
           '<div class="member-row">' +
             '<span class="member-avatar-wrap">' +
-              (avatar ? '<img class="member-avatar" src="' + esc(avatar) + '" alt="" loading="lazy">' : '<span class="member-avatar"></span>') +
+              (avatar ? '<img class="member-avatar" src="' + esc(avatar) + '" alt="" loading="lazy" decoding="async">' : '<span class="member-avatar"></span>') +
               '<span class="member-status-dot ' + statusClass(m.status) + '" title="' + esc(m.status || 'online') + '"></span>' +
             '</span>' +
             '<span class="member-name">' + esc(m.username) + '</span>' +
@@ -279,7 +294,18 @@
         return res.json();
       })
       .then(function (data) {
-        state.groups = data.groups || [];
+        state.groups = (data.groups || []).map(function (g) {
+          var members = Array.isArray(g.members) ? g.members.map(function (m) {
+            m._normTokens = [m.username, m.displayName, m.globalName, m.handle]
+              .filter(Boolean)
+              .map(function (c) {
+                var n = normalizeSearch(c);
+                return [n, collapseRepeats(n.replace(/[^a-z0-9]/g, ''))];
+              });
+            return m;
+          }) : [];
+          return { roleId: g.roleId, roleName: g.roleName, color: g.color, members: members };
+        });
         if (headCountEl) {
           headCountEl.dataset.source = 'bot';
           headCountEl.textContent = data.onlineCount;

@@ -1149,6 +1149,85 @@ footer h2 { font-family: var(--font-display); font-size: clamp(28px, 4vw, 46px);
   cursor: pointer;
 }
 .proof-send:disabled { opacity: 0.6; cursor: wait; }
+.proof-slider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 46px;
+  padding: 0 16px 0 52px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--gold);
+  background: rgba(223, 171, 63, 0.1);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+.proof-slider:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.proof-slider.is-dragging { cursor: grabbing; }
+.proof-slider.is-sending { cursor: wait; }
+.proof-slider.is-done { cursor: default; }
+.proof-slider-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(44px + var(--slide-x, 0px));
+  background: var(--gold);
+  border-radius: 2px;
+  pointer-events: none;
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.proof-slider.is-sending .proof-slider-fill,
+.proof-slider.is-done .proof-slider-fill { width: 100%; }
+.proof-slider-label {
+  position: relative;
+  z-index: 2;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  opacity: var(--slide-label-opacity, 1);
+  pointer-events: none;
+  white-space: nowrap;
+  transition: opacity 0.16s ease, color 0.2s ease;
+}
+.proof-slider.is-sending .proof-slider-label,
+.proof-slider.is-done .proof-slider-label {
+  opacity: 1;
+  color: var(--gold-ink);
+  padding-right: 36px;
+}
+.proof-slider-knob {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  z-index: 3;
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 2px;
+  background: var(--gold);
+  color: var(--gold-ink);
+  transform: translate3d(var(--slide-x, 0px), 0, 0);
+  pointer-events: none;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.proof-slider.is-dragging .proof-slider-fill,
+.proof-slider.is-dragging .proof-slider-knob { transition: none; }
+@keyframes proofSliderNudge {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  35% { transform: translate3d(14px, 0, 0); }
+  70% { transform: translate3d(5px, 0, 0); }
+}
+.proof-slider.is-nudge .proof-slider-knob {
+  animation: proofSliderNudge 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
 .proof-status { margin: 0; font-size: 13px; color: var(--ink-muted); }
 .proof-status.ok { color: var(--ok); }
 .proof-status.err { color: var(--spice); }
