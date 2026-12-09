@@ -85,13 +85,24 @@ async function makeSyntheticReceiptPng({ bg = '#ffffff', textColor = '#111111', 
     assert.strictEqual(noUtrRes.payee.matched, true);
   }
 
+function formatFreshIstDateLine(offsetMs = -10 * 60 * 1000) {
+  const istMs = Date.now() + offsetMs + 5.5 * 3600 * 1000;
+  const d = new Date(istMs);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  let h = d.getUTCHours();
+  const ampm = h >= 12 ? 'pm' : 'am';
+  h = h % 12 || 12;
+  const m = String(d.getUTCMinutes()).padStart(2, '0');
+  return `${d.getUTCDate()} ${months[d.getUTCMonth()]} ${d.getUTCFullYear()}, ${h}:${m} ${ampm}`;
+}
+
   // 5. Synthetic Google Pay light-mode screenshot (₹149 = 14900 paise)
   const gpayBuf = await makeSyntheticReceiptPng({
     title: 'Google Pay',
     amount: 'Rs. 149.00',
     toLine: 'Paid to 8281286821@upi',
     utr: '434218765432',
-    dateLine: '7 Dec 2026, 5:20 pm',
+    dateLine: formatFreshIstDateLine(),
   });
   const gpayRes = await verifyPaymentProof({
     buffer: gpayBuf,

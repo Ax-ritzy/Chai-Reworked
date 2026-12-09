@@ -1,4 +1,6 @@
 .env
+.env.*
+!.env.example
 node_modules/
 orders.json
 users.json
@@ -6,6 +8,11 @@ sessions.json
 attempts.json
 visitors.json
 shop-config.json
+audit-events.jsonl
+audit-outbox.json
+fulfillment-alerts-outbox.json
+*.corrupt-*
+*.tmp
 uploads/
 youpi-pg/
 .ocr-cache/

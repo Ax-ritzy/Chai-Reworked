@@ -31,43 +31,64 @@
     setTimeout(function () { el.classList.remove('show'); }, 2600);
   }
 
-  // 1. Brew Mood Index Switcher
+  // 1. Brew Mood Index Switcher (supports both index.html tabs & chai-lounge.html pills)
   var brews = {
     sulaimani: {
       title: 'Sulaimani Black Tea',
+      vibe: 'Best matched with 🔊 Sulaimani Late Night (11PM–4AM)',
       note: 'Light, citrusy, zero milk—paired with 🔊 Sulaimani Late Night voice table (11 PM–4 AM) and vinyl indie queues.'
     },
     cutting: {
       title: 'Bombay Cutting Chai',
+      vibe: 'Best matched with #elaichi-chat (Always Busy)',
       note: 'Strong Assam, halved glass—paired with #elaichi-chat where threads move briskly past 1 AM.'
     },
     adrak: {
       title: 'Adrak Kadak Masala',
+      vibe: 'Best matched with 🔥 #masala-debates',
       note: 'Crushed ginger + cracked cardamom heat—paired with #masala-debates during late-night movie and cricket takes.'
     },
     kaapi: {
       title: 'Filter Kaapi Brass Tumbler',
+      vibe: 'Best matched with 🎧 Filter Kaapi Study Room',
       note: 'Slow-dripped roast chicory—paired with 🎧 Filter Kaapi Study Room for silent 25-minute shared Pomodoro blocks.'
     }
   };
   var brewTitle = document.getElementById('brewTitle');
   var brewNote = document.getElementById('brewNote');
   var brewReadoutMain = document.getElementById('brewReadoutMain');
+  var brewRecTitle = document.getElementById('brewRecTitle');
+  var brewRecVibe = document.getElementById('brewRecVibe');
+  var brewRecNote = document.getElementById('brewRecNote');
+
+  function selectBrew(key, selector) {
+    var info = brews[key];
+    if (!info) return;
+    document.querySelectorAll(selector).forEach(function (t) {
+      var active = t.getAttribute('data-brew') === key;
+      t.classList.toggle('active', active);
+      if (t.getAttribute('role') === 'tab') t.setAttribute('aria-selected', String(active));
+      else t.setAttribute('aria-pressed', String(active));
+    });
+    if (brewTitle) brewTitle.textContent = info.title;
+    if (brewNote) brewNote.textContent = info.note;
+    if (brewRecTitle) brewRecTitle.textContent = info.title;
+    if (brewRecVibe) brewRecVibe.textContent = info.vibe;
+    if (brewRecNote) brewRecNote.textContent = info.note;
+    animateOnce(brewReadoutMain, [
+      { opacity: 0.2, transform: 'translate3d(0, 6px, 0)' },
+      { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+    ], { duration: 280 });
+  }
+
   document.querySelectorAll('.brew-tab').forEach(function (tab) {
     tab.addEventListener('click', function () {
-      var info = brews[tab.getAttribute('data-brew')];
-      if (!info) return;
-      document.querySelectorAll('.brew-tab').forEach(function (t) {
-        var active = t === tab;
-        t.classList.toggle('active', active);
-        t.setAttribute('aria-selected', String(active));
-      });
-      if (brewTitle) brewTitle.textContent = info.title;
-      if (brewNote) brewNote.textContent = info.note;
-      animateOnce(brewReadoutMain, [
-        { opacity: 0.2, transform: 'translate3d(0, 6px, 0)' },
-        { opacity: 1, transform: 'translate3d(0, 0, 0)' }
-      ], { duration: 280 });
+      selectBrew(tab.getAttribute('data-brew'), '.brew-tab');
+    });
+  });
+  document.querySelectorAll('.brew-pill-btn').forEach(function (pill) {
+    pill.addEventListener('click', function () {
+      selectBrew(pill.getAttribute('data-brew'), '.brew-pill-btn');
     });
   });
 
@@ -82,14 +103,15 @@
     });
   }
 
-  // 3. Copy Invite
-  var copyInviteBtn = document.getElementById('copyInviteBtn');
-  if (copyInviteBtn) {
-    copyInviteBtn.addEventListener('click', function () {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText('https://discord.gg/U5NhJ76Rxc').catch(function () {});
-      }
-      toast('Copied invite: discord.gg/U5NhJ76Rxc');
+  var loungeDiscBtn = document.getElementById('loungeDiscBtn');
+  var loungeDiscState = document.getElementById('loungeDiscState');
+  var loungeEq = document.getElementById('loungeEq');
+  if (loungeDiscBtn) {
+    loungeDiscBtn.addEventListener('click', function () {
+      var spinning = loungeDiscBtn.classList.toggle('is-spinning');
+      loungeDiscBtn.setAttribute('aria-pressed', String(spinning));
+      if (loungeEq) loungeEq.classList.toggle('is-active', spinning);
+      if (loungeDiscState) loungeDiscState.textContent = spinning ? '33⅓ rpm · Pouring ambience' : '33⅓ rpm · Live ambience';
     });
   }
 
@@ -135,17 +157,25 @@
     }
   };
 
-  var streamFeed = document.getElementById('streamFeed');
-  var streamReactions = document.getElementById('streamReactions');
-  var salonTopic = document.getElementById('salonTopic');
+  var streamFeed = document.getElementById('streamFeed') || document.getElementById('dcPreviewFeed');
+  var streamReactions = document.getElementById('streamReactions') || document.getElementById('dcPreviewReactions');
+  var salonTopic = document.getElementById('salonTopic') || document.getElementById('dcPreviewTopic');
+  var dcPreviewTitle = document.getElementById('dcPreviewTitle');
   var streamChannelVibe = document.getElementById('streamChannelVibe');
+  var roomTitles = {
+    elaichi: '#elaichi-chat',
+    sulaimani: '🔊 sulaimani-vc',
+    kaapi: '🎧 filter-kaapi',
+    masala: '🔥 masala-debates'
+  };
 
   function renderSalon(key, pulseTab) {
     var room = rooms[key] || rooms.elaichi;
+    if (dcPreviewTitle) dcPreviewTitle.textContent = roomTitles[key] || '#elaichi-chat';
     if (salonTopic) salonTopic.textContent = room.topic;
     if (streamChannelVibe) streamChannelVibe.textContent = room.vibe;
 
-    document.querySelectorAll('.salon-tab').forEach(function (t) {
+    document.querySelectorAll('.salon-tab, .dc-room-btn').forEach(function (t) {
       var active = t.getAttribute('data-room') === key;
       t.classList.toggle('active', active);
       t.setAttribute('aria-selected', String(active));
@@ -194,7 +224,7 @@
     }
   }
 
-  document.querySelectorAll('.salon-tab').forEach(function (btn) {
+  document.querySelectorAll('.salon-tab, .dc-room-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
       renderSalon(btn.getAttribute('data-room'), true);
     });
@@ -239,30 +269,65 @@
     });
   }
 
-  // 6. Masala Debate Poll
+  // 6. Masala Debate Poll (supports .poll-row and chai-lounge.html .poll-opt)
   var votes = { adrak: 48, elaichi: 34, sulaimani: 18 };
   var currentPick = 'adrak';
   var pollTotalEl = document.getElementById('pollTotalCount');
-  document.querySelectorAll('.poll-row').forEach(function (row) {
+  function updatePollUi(selector) {
+    var total = votes.adrak + votes.elaichi + votes.sulaimani;
+    if (pollTotalEl) pollTotalEl.textContent = String(total);
+    document.querySelectorAll(selector).forEach(function (r) {
+      var k = r.getAttribute('data-poll');
+      var pct = Math.round((votes[k] / total) * 100);
+      var active = k === currentPick;
+      r.classList.toggle('is-picked', active);
+      r.setAttribute('aria-pressed', String(active));
+      var v = r.querySelector('.poll-value, .poll-pct');
+      var f = r.querySelector('.poll-fill, .poll-bar');
+      if (v) v.textContent = pct + '%';
+      if (f) f.style.width = pct + '%';
+    });
+  }
+  document.querySelectorAll('.poll-row, .poll-opt').forEach(function (row) {
     row.addEventListener('click', function () {
       var pick = row.getAttribute('data-poll');
-      if (!pick || pick === currentPick) return;
-      votes[currentPick] = Math.max(0, votes[currentPick] - 1);
-      votes[pick] += 1;
-      currentPick = pick;
-      var total = votes.adrak + votes.elaichi + votes.sulaimani;
-      if (pollTotalEl) pollTotalEl.textContent = String(total);
-      document.querySelectorAll('.poll-row').forEach(function (r) {
-        var k = r.getAttribute('data-poll');
-        var pct = Math.round((votes[k] / total) * 100);
-        var active = k === currentPick;
-        r.classList.toggle('is-picked', active);
-        r.setAttribute('aria-pressed', String(active));
-        var v = r.querySelector('.poll-value');
-        var f = r.querySelector('.poll-fill');
-        if (v) v.textContent = pct + '%';
-        if (f) f.style.width = pct + '%';
-      });
+      if (!pick || !Object.prototype.hasOwnProperty.call(votes, pick)) return;
+      if (pick !== currentPick) {
+        votes[currentPick] = Math.max(0, votes[currentPick] - 1);
+        votes[pick] += 1;
+        currentPick = pick;
+      }
+      updatePollUi('.poll-row, .poll-opt');
+    });
+  });
+
+  // 6b. Legacy Role Simulator (chai-lounge.html)
+  var roleSimInput = document.getElementById('roleSimInput');
+  var roleSimAvatar = document.getElementById('roleSimAvatar');
+  var roleSimName = document.getElementById('roleSimName');
+  var roleSimBadge = document.getElementById('roleSimBadge');
+  var roleSimMsg = document.getElementById('roleSimMsg');
+  var simRoles = {
+    regulars_badge: { label: "Regular's Badge", color: '#dfab3f', msg: 'pulled up to the counter for round two' },
+    custom_role_colour: { label: 'Custom Colour', color: '#ca5324', msg: 'unlocked a custom shade across every channel' },
+    vip_voice_access: { label: 'VIP Voice', color: '#70df8a', msg: 'joined 🔊 sulaimani-late-night with priority speaker' }
+  };
+  if (roleSimInput) {
+    roleSimInput.addEventListener('input', function () {
+      var handle = roleSimInput.value.trim().replace(/^@+/, '') || 'chai_regular';
+      if (roleSimName) roleSimName.textContent = '@' + handle;
+      if (roleSimAvatar) roleSimAvatar.textContent = handle.charAt(0).toUpperCase();
+    });
+  }
+  document.querySelectorAll('.sim-role-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var cfg = simRoles[btn.getAttribute('data-sim')];
+      if (!cfg) return;
+      document.querySelectorAll('.sim-role-btn').forEach(function (b) { b.classList.toggle('active', b === btn); });
+      if (roleSimAvatar) { roleSimAvatar.style.borderColor = cfg.color; roleSimAvatar.style.color = cfg.color; }
+      if (roleSimName) roleSimName.style.color = cfg.color;
+      if (roleSimBadge) { roleSimBadge.textContent = cfg.label; roleSimBadge.style.color = cfg.color; roleSimBadge.style.borderColor = cfg.color; }
+      if (roleSimMsg) roleSimMsg.textContent = cfg.msg;
     });
   });
 
@@ -303,6 +368,10 @@
       beforeRects.set(card, card.getBoundingClientRect());
     });
 
+    var focusedTrigger = document.activeElement && shopGrid.contains(document.activeElement)
+      ? document.activeElement
+      : null;
+
     var sorted = cards.slice().sort(function (a, b) {
       if (a === activeItem) return -1;
       if (b === activeItem) return 1;
@@ -321,8 +390,18 @@
         if (isTarget) panel.removeAttribute('hidden');
         else panel.setAttribute('hidden', '');
       }
+      if (!isTarget) {
+        var openPicker = card.querySelector('.custom-color-picker');
+        var customDot = card.querySelector('.shade-dot--custom');
+        if (openPicker) openPicker.setAttribute('hidden', '');
+        if (customDot) customDot.setAttribute('aria-expanded', 'false');
+      }
       shopGrid.appendChild(card);
     });
+
+    if (focusedTrigger && typeof focusedTrigger.focus === 'function') {
+      try { focusedTrigger.focus({ preventScroll: true }); } catch (e) { focusedTrigger.focus(); }
+    }
 
     if (reduceMotion) return;
 
@@ -412,7 +491,7 @@
       var hueThumb = picker.querySelector('.cp-hue-thumb');
       var hexInput = picker.querySelector('.cp-hex-input');
       var customDot = wb.querySelector('.shade-dot--custom');
-      var hsv = { h: 17, s: 0.82, v: 0.79 };
+      var hsv = (hexInput && hexToHsv(hexInput.value)) || { h: 17, s: 0.82, v: 0.79 };
 
       function hsvToHex(h, s, v) {
         var c = v * s;
@@ -450,7 +529,7 @@
         return { h: h, s: max === 0 ? 0 : d / max, v: max };
       }
 
-      function renderColor(skipInput) {
+      function syncPickerVisuals(skipInput) {
         var hex = hsvToHex(hsv.h, hsv.s, hsv.v);
         if (satBox) satBox.style.backgroundColor = 'hsl(' + Math.round(hsv.h) + ', 100%, 50%)';
         if (satThumb) {
@@ -460,8 +539,13 @@
         if (hueThumb) hueThumb.style.left = ((hsv.h / 360) * 100).toFixed(2) + '%';
         if (hueTrack) hueTrack.setAttribute('aria-valuenow', String(Math.round(hsv.h)));
         if (hexInput && !skipInput) hexInput.value = hex;
+        if (customDot) customDot.dataset.customHex = hex;
+        return hex;
+      }
+
+      function renderColor(skipInput) {
+        var hex = syncPickerVisuals(skipInput);
         if (customDot) {
-          customDot.dataset.customHex = hex;
           wb.querySelectorAll('.shade-dot').forEach(function (d) {
             var active = d === customDot;
             d.classList.toggle('active', active);
@@ -470,6 +554,8 @@
         }
         if (preview) preview.style.setProperty('--preview-color', '#' + hex);
       }
+
+      syncPickerVisuals(false);
 
       function bindDrag(el, onMove) {
         if (!el) return;
@@ -489,6 +575,7 @@
 
       bindDrag(satBox, function (e) {
         var rect = satBox.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
         hsv.s = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
         hsv.v = Math.max(0, Math.min(1, 1 - (e.clientY - rect.top) / rect.height));
         renderColor(false);
@@ -496,6 +583,7 @@
 
       bindDrag(hueTrack, function (e) {
         var rect = hueTrack.getBoundingClientRect();
+        if (!rect.width) return;
         hsv.h = Math.max(0, Math.min(360, ((e.clientX - rect.left) / rect.width) * 360));
         renderColor(false);
       });

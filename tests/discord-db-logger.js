@@ -123,6 +123,50 @@ async function run() {
     assert(profileReportDesc.includes('- Banner: Not available'), 'Missing banner not available line');
     assert(profileReportDesc.includes('Scope: identify'), 'Missing scope line');
 
+    // Each category's embed carries its expected title
+    const titles = sent.map((s) => s.payload.embeds[0].data.title || '');
+    assert.match(titles[0], /Authorized User/, 'authorized users title');
+    assert.match(titles[1], /User Profile Record/, 'user profile title');
+    assert.match(titles[2], /Authorization Event/, 'authorization log title');
+    assert.match(titles[3], /Admin Access Log/, 'access log title');
+    assert.match(titles[4], /Unauthorized/, 'unauthorized title');
+    assert.match(titles[5], /Returning User/, 'returning user title');
+    assert.match(titles[6], /PROFILE ACCESS REPORT/, 'profile access title');
+
+    // Long, user-controlled input must not throw and must respect Discord limits
+    const sentBefore = sent.length;
+    const longReason = 'r'.repeat(600);
+    const longDesc = 'd'.repeat(3000);
+    assert.doesNotThrow(() => logger.logUnauthorizedAttempt({ discordUserId: null, reason: longReason, errorDescription: longDesc }));
+    assert.doesNotThrow(() => logger.logUserProfile({ discordUserId: '1', username: 'u', changedFields: Array(300).fill('avatar') }));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(sent.length, sentBefore + 2, 'long inputs must still be delivered');
+    for (const entry of sent) {
+      const data = entry.payload.embeds[0].data;
+      assert.ok((data.title || '').length <= 256, `title too long: ${(data.title || '').length}`);
+      for (const f of data.fields || []) {
+        assert.ok(f.value.length <= 1024, `field ${f.name} value too long: ${f.value.length}`);
+      }
+    }
+
+    // A missing channel is skipped with a warning and must not throw into the caller
+    const savedChannel = process.env.ACCESS_LOGS_CHANNEL_ID;
+    delete process.env.ACCESS_LOGS_CHANNEL_ID;
+    const before2 = sent.length;
+    assert.doesNotThrow(() => logger.logAccessEvent({ action: 'x', success: true, timestamp: '2026-12-08T00:00:00.000Z' }));
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(sent.length, before2, 'no channel configured means nothing is sent');
+    process.env.ACCESS_LOGS_CHANNEL_ID = savedChannel;
+
+    // Access logs record admin actions with the acting admin's ID
+    const beforeAccess = sent.length;
+    logger.logAccessEvent({ action: 'Payment confirmed', adminId: '555', target: 'order_abc', details: 'ok', success: true, timestamp: '2026-12-08T00:00:00.000Z' });
+    await new Promise((r) => setTimeout(r, 30));
+    assert.equal(sent.length, beforeAccess + 1);
+    const accessEmbed = sent[sent.length - 1].payload.embeds[0].data;
+    assert.match(accessEmbed.title, /Payment confirmed/);
+    assert.ok(accessEmbed.fields.some((f) => f.name === 'Admin ID' && f.value.includes('555')), 'admin ID recorded');
+
     console.log('All 7 Discord database channel logger assertions passed.');
   } finally {
     for (const [envName, val] of Object.entries(originalEnv)) {

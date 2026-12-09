@@ -23,13 +23,14 @@
 
 - **Discord OAuth2 Login & Session Management**
   - Users sign in via Discord OAuth2 (`/api/auth/discord/login`) with 30-day persistent sessions.
-  - Supports both public Discord login and optional server-membership gating (`DISCORD_REQUIRE_GUILD_MEMBER`).
+  - Supports both public Discord login and server-membership gating (`DISCORD_REQUIRE_GUILD_MEMBER`, on by default; set `false` only for a public login).
 - **Live Community Presence & Voice Channels**
   - `GET /api/members` fetches online Discord members, groups them by their highest **hoisted** role (*Display role members separately*), and sorts groups by your server's role hierarchy.
   - `GET /api/voice-channels` exposes active voice channel state for the lounge UI.
 - **UPI Perk Shop & Automated OCR Verification**
   - Supports 30-day protected perks (**Mythic**, **Legendary Package**, **Godlike Regulars Pass**) and **VIP Voice** (with optional paise price override for testing).
-  - Buyers upload a UPI payment screenshot to `POST /api/payment-proof`, where `lib/paymentProofVerifier.js` uses `sharp` and `tesseract.js` to preprocess the image, detect the `₹` glyph, and verify payment amount and status.
+  - Buyers upload a UPI payment screenshot to `POST /api/payment-proof`, where `lib/paymentProofVerifier.js` uses `sharp` and `tesseract.js` to preprocess the image, detect the `₹` glyph, and check the payment amount, status, UTR and receiver UPI ID.
+  - **OCR is never proof of payment.** A matching screenshot only posts an alert for manual review. An admin must press **Confirm** in Discord (or an authoritative provider webhook must confirm the payment) before a role is granted. Screenshots showing several amounts or transaction IDs are flagged as ambiguous.
   - Also includes Youpi checkout session and webhook endpoints (`/api/youpi/create-session`, `/api/youpi-webhook`).
 - **Automated 30-Day Role Lifecycle**
   - Grants the corresponding Discord role on verified payment and runs scheduled sweeps to automatically expire and revoke roles after 30 days (as well as unauthorized role assignments).
@@ -45,7 +46,7 @@
 1. **Sign In:** The buyer logs in with Discord on the storefront.
 2. **Create Order:** Clicking **Buy** calls `POST /api/create-order`, creating an order with `awaiting_payment` status.
 3. **Pay & Upload Proof:** The buyer scans the UPI QR code, completes the transfer, and uploads the payment screenshot via `POST /api/payment-proof`.
-4. **Verify & Grant Role:** The OCR verifier checks the screenshot against the expected amount and payment status, posts alerts/records to the configured Discord channels, and grants the 30-day Discord role.
+4. **Verify & Confirm:** The OCR verifier checks the screenshot and posts the result to the Payment Logs channel. An admin confirms the payment there, which grants the 30-day Discord role. Revoking an order removes the role, and an already-revoked order cannot be revoked or re-fulfilled again.
 5. **Track Status:** The frontend polls `GET /api/order-status/:orderId` to reflect live order updates.
 
 ---
@@ -125,6 +126,7 @@ See [`.env.example`](./.env.example) for the full template. Key groups:
 | **Shop & Alert Channels** | `ORDERS_CHANNEL_ID`, `PAYMENT_TESTING_CHANNEL_ID`, `ROLE_ASSIGN_CHANNEL_ID`, `PAYMENT_ALERTS_CHANNEL_ID` | Order, role-assignment, and payment notifications |
 | **Discord DB Channels** | `AUTHORIZED_USERS_CHANNEL_ID`, `USER_PROFILES_CHANNEL_ID`, `AUTHORIZATION_LOGS_CHANNEL_ID`, `ACCESS_LOGS_CHANNEL_ID`, `UNAUTHORIZED_LOGS_CHANNEL_ID`, `RETURNING_USERS_LOGS_CHANNEL_ID`, `PROFILE_ACCESS_LOGS_CHANNEL_ID` | Structured audit & user record channels |
 | **Perk Role IDs & UPI** | `DISCORD_ROLE_MYTHIC`, `DISCORD_ROLE_LEGENDARY`, `DISCORD_ROLE_GODLIKE`, `DISCORD_ROLE_VIP_VOICE`, `VIP_VOICE_PRICE_PAISE`, `UPI_ID` | Purchasable Discord role IDs, test price override, and UPI ID |
+| **OCR (optional)** | `TESSDATA_DIR` | Local folder containing `eng.traineddata` (or `.gz`) for offline hosts. Without it, `tesseract.js` downloads the model on first use |
 
 ---
 
@@ -153,7 +155,8 @@ See [`.env.example`](./.env.example) for the full template. Key groups:
 The `tests/` directory contains standalone verification scripts for the OCR engine and Discord DB logger:
 
 ```bash
-node tests/verify-proof-ocr.js
+npm test                 # backend + frontend suites, incl. payment and role safety tests
+npm run test:ocr         # OCR verifier regression checks (needs TESSDATA_DIR or network)
 node tests/discord-db-logger.js
 ```
 
