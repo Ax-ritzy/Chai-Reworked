@@ -213,7 +213,7 @@
       body: JSON.stringify({ code: codeMatch[1] })
     }).then(function (res) { return res.ok ? res.json() : null; })
       .then(function (body) {
-        if (body && body.token) { setToken(body.token); finish(null); }
+        if (body && body.token) { setToken(body.token); finish(null); checkSession(); }
         else finish('expired');
       })
       .catch(function () { finish('server'); });
