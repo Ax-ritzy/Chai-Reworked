@@ -982,4 +982,51 @@ describe('Frontend JS behavior in simulated DOM', () => {
       sb.cleanup();
     }
   });
+
+  it('members.js retries /api/voice-channels after 100ms on transient 503 instead of waiting 10s', async () => {
+    let vcCalls = 0;
+    const sb = createDomSandbox({
+      url: 'http://localhost:3000/#brewing',
+      fetchImpl: async (url) => {
+        const u = String(url);
+        if (u.includes('/api/voice-channels')) {
+          vcCalls += 1;
+          if (vcCalls === 1) {
+            return { ok: false, status: 503, json: async () => ({ error: 'discord bot starting up' }) };
+          }
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              channels: [{ id: '1', name: 'lounge-1', memberCount: 2, userLimit: 10 }],
+              totalActiveVcs: 1,
+              totalInVoice: 2,
+            }),
+          };
+        }
+        if (u.includes('/api/members')) {
+          return { ok: true, status: 200, json: async () => ({ groups: [], onlineCount: 0, totalCount: 0 }) };
+        }
+        return { ok: false, status: 404, json: async () => ({}) };
+      },
+    });
+
+    try {
+      const vcGrid = sb.addEl('div', { id: 'vcLiveGrid' });
+      const vcSummary = sb.addEl('span', { id: 'vcLiveSummary' });
+
+      sb.runScript('public/js/members.js');
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(vcCalls, 1);
+      assert.equal(vcSummary.textContent, 'Checking live voice channels…');
+      assert.ok(!vcGrid.innerHTML.includes('Could not load live voice channels'));
+
+      await new Promise((r) => setTimeout(r, 140));
+      assert.equal(vcCalls, 2);
+      assert.equal(vcSummary.textContent, '1 active VC · 2 in voice');
+      assert.match(vcGrid.innerHTML, /lounge-1/);
+    } finally {
+      sb.cleanup();
+    }
+  });
 });

@@ -61,6 +61,10 @@
   var countsInFlight = null;
   var membersInFlight = null;
   var vcInFlight = null;
+  var vcRetryTimer = null;
+  var vcRetryCount = 0;
+  var VC_FAST_RETRY_MS = 100;
+  var VC_MAX_FAST_RETRIES = 20;
   var lastPollAt = 0;
 
   function applyLiveCounts(online, total) {
@@ -408,6 +412,16 @@
     return headers;
   }
 
+  function scheduleVcFastRetry() {
+    if (vcRetryTimer || document.hidden || vcRetryCount >= VC_MAX_FAST_RETRIES) return false;
+    vcRetryCount += 1;
+    vcRetryTimer = setTimeout(function () {
+      vcRetryTimer = null;
+      if (!document.hidden) refreshVoiceChannels();
+    }, VC_FAST_RETRY_MS);
+    return true;
+  }
+
   function refreshVoiceChannels(force) {
     var gridEl = document.getElementById('vcLiveGrid');
     var summaryEl = document.getElementById('vcLiveSummary');
@@ -417,10 +431,15 @@
       if (!force) return vcInFlight;
       return vcInFlight.then(function () { return refreshVoiceChannels(false); });
     }
+    if (vcRetryTimer) {
+      clearTimeout(vcRetryTimer);
+      vcRetryTimer = null;
+    }
 
     vcInFlight = fetch(BACKEND_URL + '/api/voice-channels', { headers: authHeaders() })
       .then(function (res) { if (!res.ok) throw new Error('vc unavailable'); return res.json(); })
       .then(function (data) {
+        vcRetryCount = 0;
         var channels = Array.isArray(data.channels) ? data.channels : [];
         var totalVcs = Number(data.totalActiveVcs || channels.length || 0);
         var totalInVoice = Number(data.totalInVoice || 0);
@@ -467,6 +486,12 @@
         }).join('');
       })
       .catch(function () {
+        if (scheduleVcFastRetry()) {
+          if (summaryEl && !gridEl.innerHTML.trim()) {
+            summaryEl.textContent = 'Checking live voice channels…';
+          }
+          return;
+        }
         if (summaryEl) summaryEl.textContent = 'Live VC status unavailable';
         if (gridEl && !gridEl.innerHTML.trim()) {
           gridEl.innerHTML = '<div class="vc-empty">Could not load live voice channels right now.</div>';

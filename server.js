@@ -2930,7 +2930,10 @@ app.get('/api/members', async (req, res) => {
 
 app.get('/api/voice-channels', async (req, res) => {
   try {
-    const guild = await ensureGuildCache();
+    if (!discord.isReady() || !getTargetGuildId()) {
+      return res.status(503).json({ error: 'discord bot starting up' });
+    }
+    const guild = await getTargetGuild();
     if (!guild) return res.status(503).json({ error: 'discord bot starting up' });
 
     if (guild.channels.cache.size === 0) {
