@@ -1337,7 +1337,7 @@ app.use(
         'style-src': ["'self'", "'unsafe-inline'", 'https:'],
         'img-src': ["'self'", 'data:', 'blob:', 'https:', ...youpiOrigins],
         'frame-src': ["'self'", ...youpiOrigins],
-        'connect-src': ["'self'", 'https://discord.com', 'https://api.chailounge.fun', 'https://chai-reworked.onrender.com', 'https://*.onrender.com', 'https://chailounge.fun', 'https://www.chailounge.fun', 'http://localhost:3000', 'http://127.0.0.1:3000', ...youpiOrigins],
+        'connect-src': ["'self'", 'https://discord.com', 'https://api.chailounge.fun', 'https://chai-reworked-sg.onrender.com', 'https://chai-reworked.onrender.com', 'https://*.onrender.com', 'https://chailounge.fun', 'https://www.chailounge.fun', 'http://localhost:3000', 'http://127.0.0.1:3000', ...youpiOrigins],
         'upgrade-insecure-requests': null,
       },
     },
@@ -1355,6 +1355,7 @@ const allowedOrigins = new Set(
 if (allowedOrigins.size > 0) {
   allowedOrigins.add('https://chailounge.fun');
   allowedOrigins.add('https://www.chailounge.fun');
+  allowedOrigins.add('https://chai-reworked-sg.onrender.com');
   allowedOrigins.add('https://chai-reworked.onrender.com');
 }
 
