@@ -1,6 +1,8 @@
 // Chai Lounge — Discord OAuth Login, Shop Checkout & UPI Proof Upload
 (function () {
-  var BACKEND_URL = window.CHAI_BACKEND_URL || (
+  var metaBackendEl = typeof document !== 'undefined' ? document.querySelector('meta[name="chai-backend-url"]') : null;
+  var metaBackendUrl = metaBackendEl ? String(metaBackendEl.getAttribute('content') || '').trim().replace(/\/+$/, '') : '';
+  var BACKEND_URL = window.CHAI_BACKEND_URL || metaBackendUrl || (
     location.protocol === 'file:'
       ? 'http://localhost:3000'
       : ((location.hostname === 'localhost' || location.hostname === '127.0.0.1') && ['5500', '5501', '8080', '5173', '4173'].indexOf(location.port) !== -1
