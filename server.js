@@ -1337,7 +1337,7 @@ app.use(
         'style-src': ["'self'", "'unsafe-inline'", 'https:'],
         'img-src': ["'self'", 'data:', 'blob:', 'https:', ...youpiOrigins],
         'frame-src': ["'self'", ...youpiOrigins],
-        'connect-src': ["'self'", 'https://discord.com', 'https://api.chailounge.fun', 'http://localhost:3000', 'http://127.0.0.1:3000', ...youpiOrigins],
+        'connect-src': ["'self'", 'https://discord.com', 'https://api.chailounge.fun', 'https://chai-reworked.onrender.com', 'https://*.onrender.com', 'https://chailounge.fun', 'https://www.chailounge.fun', 'http://localhost:3000', 'http://127.0.0.1:3000', ...youpiOrigins],
         'upgrade-insecure-requests': null,
       },
     },
@@ -1347,8 +1347,16 @@ app.use(
 const allowedOrigins = new Set(
   [process.env.FRONTEND_ORIGIN, process.env.FRONTEND_URL]
     .filter(Boolean)
+    .flatMap((v) => String(v).split(','))
+    .map((u) => u.trim())
+    .filter(Boolean)
     .map((u) => { try { return new URL(u).origin; } catch { return u; } })
 );
+if (allowedOrigins.size > 0) {
+  allowedOrigins.add('https://chailounge.fun');
+  allowedOrigins.add('https://www.chailounge.fun');
+  allowedOrigins.add('https://chai-reworked.onrender.com');
+}
 
 // In production we require an explicit, operator-configured allowlist. Falling back to
 // "allow everything" (the previous behaviour when neither env var was set) would let any
@@ -1597,7 +1605,12 @@ function resolveRedirectUri(req) {
   if (!IS_PROD && isLocalRequest(req) && req.get('host')) {
     return `${req.protocol}://${req.get('host')}/api/auth/discord/callback`;
   }
-  return normalizeRedirectUri(process.env.DISCORD_REDIRECT_URI);
+  const configured = normalizeRedirectUri(process.env.DISCORD_REDIRECT_URI);
+  if ((!configured || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\b/i.test(configured)) && req && typeof req.get === 'function' && req.get('host')) {
+    const proto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim() || req.protocol || 'https';
+    return `${proto}://${req.get('host')}/api/auth/discord/callback`;
+  }
+  return configured;
 }
 
 // DISCORD_REDIRECT_URI must be the callback URL itself, e.g.

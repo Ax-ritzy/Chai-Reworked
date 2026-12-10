@@ -19,3 +19,5 @@ youpi-pg/
 eng.traineddata*
 dist/
 graphify-out/
+.netlify/
+Chai-Reworked-main/
