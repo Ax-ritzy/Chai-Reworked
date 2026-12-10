@@ -105,7 +105,7 @@ describe('Frontend static, syntax, asset, and CSS integrity', () => {
 
     const indexHtml = readRepoFile('index.html');
     const buyBtns = [...indexHtml.matchAll(/<button[^>]*class="[^"]*\bbuy-btn\b[^"]*"[^>]*>/g)].map((m) => m[0]);
-    assert.equal(buyBtns.length, 4, 'Expected 4 shop tier buy buttons in index.html');
+    assert.equal(buyBtns.length, 3, 'Expected 3 shop tier buy buttons in index.html');
     for (const tag of buyBtns) {
       assert.match(tag, /data-item-id="[^"]+"/);
       assert.match(tag, /data-item="[^"]+"/);
