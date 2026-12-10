@@ -11,7 +11,8 @@
     "test:backend": "node --test tests/backend.unit.test.js tests/backend.api.test.js tests/auth.security.test.js tests/payment-and-role-safety.test.js tests/checkout-receiver-safety.test.js tests/order-race-and-outbox.test.js tests/hardening-coverage.test.js tests/pg-consistency-and-outbox.test.js",
     "test:frontend": "node --test tests/frontend.test.js",
     "test:ocr": "node tests/verify-proof-ocr.js && node --test tests/ocr-variants.test.js",
-    "test:logger": "node tests/discord-db-logger.js"
+    "test:logger": "node tests/discord-db-logger.js",
+    "package:zip": "node scripts/create-dist-zip.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

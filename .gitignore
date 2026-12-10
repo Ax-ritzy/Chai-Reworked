@@ -17,3 +17,5 @@ uploads/
 youpi-pg/
 .ocr-cache/
 eng.traineddata*
+dist/
+graphify-out/

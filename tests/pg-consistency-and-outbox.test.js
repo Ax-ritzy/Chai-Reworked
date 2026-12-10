@@ -365,4 +365,134 @@ describe('Audit outbox persistence failure recovery', () => {
       fs.rmSync(sandbox, { recursive: true, force: true });
     }
   });
+
+  it('falls back to OS temp spill when both primary and custom fallbackFile fail, and reports allPersistenceFailed when all targets fail', async () => {
+    const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'chai-outbox-both-fail-'));
+    try {
+      const blocker1 = path.join(sandbox, 'blocked-primary');
+      const blocker2 = path.join(sandbox, 'blocked-fallback');
+      fs.writeFileSync(blocker1, 'not a directory');
+      fs.writeFileSync(blocker2, 'not a directory');
+      const primaryFile = path.join(blocker1, 'audit-outbox.json');
+      const badFallback = path.join(blocker2, 'audit-outbox.recovery.json');
+
+      const silentLog = { error: () => {}, warn: () => {}, log: () => {} };
+      const persistInfos = [];
+
+      // Case 1: primary and custom fallbackFile both fail -> OS temp spill saves the event
+      const first = createAuditOutbox({
+        file: primaryFile,
+        fallbackFile: badFallback,
+        persistRetryMs: 30,
+        flushIntervalMs: 60_000,
+        log: silentLog,
+        onPersistError: (_err, info) => persistInfos.push(info),
+        deliver: async () => { throw new DeferredDelivery('bot offline'); },
+      });
+      first.enqueue({ channelKey: 'accessLogs', payload: { msg: 'audit-temp-spill' } });
+      await wait(20);
+
+      assert.equal(first.persistStatus().dirty, true);
+      assert.equal(first.persistStatus().allPersistenceFailed, false, 'OS temp spill succeeded');
+      assert.equal(persistInfos[0].allPersistenceFailed, false);
+      first.stop();
+
+      // Restart with same broken primary & fallbackFile: event is recovered from OS temp spill
+      const delivered = [];
+      const second = createAuditOutbox({
+        file: primaryFile,
+        fallbackFile: badFallback,
+        persistRetryMs: 30,
+        flushIntervalMs: 60_000,
+        log: silentLog,
+        deliver: async (_entry, payload) => { delivered.push(payload); },
+      });
+      assert.deepEqual(second.stats(), { pending: 1, dead: 0 });
+      await second.flush({ force: true });
+      assert.deepEqual(delivered, [{ msg: 'audit-temp-spill' }]);
+      second.stop();
+
+      // Case 2: primary and recovery file both fail, but PostgreSQL is enabled -> survives restart via PG
+      let pgOnline = false;
+      const pgDelivered = [];
+      const pgOutbox1 = createAuditOutbox({
+        file: primaryFile,
+        fallbackFile: null, // simulates recovery file also unavailable
+        pgKey: 'audit_outbox:double_fail_test',
+        persistRetryMs: 60_000,
+        flushIntervalMs: 60_000,
+        log: silentLog,
+        deliver: async (_entry, payload) => {
+          if (!pgOnline) throw new DeferredDelivery('bot offline');
+          pgDelivered.push(payload);
+        },
+      });
+      pgOutbox1.enqueue({ channelKey: 'accessLogs', payload: { msg: 'audit-pg-fallback' } });
+      await pgOutbox1.stop();
+
+      assert.equal(pgOutbox1.persistStatus().pgPersisted, true, 'must persist to PostgreSQL when both primary and recovery files fail');
+      assert.equal(pgOutbox1.persistStatus().durablyQueued, true, 'event is durably queued once PG write succeeds');
+      assert.equal(pgOutbox1.persistStatus().unpersistedCount, 0);
+      assert.equal(pgOutbox1.persistStatus().allPersistenceFailed, false);
+
+      // Restart with broken primary and no recovery file: event is recovered from PostgreSQL and delivered
+      const pgOutbox2 = createAuditOutbox({
+        file: primaryFile,
+        fallbackFile: null,
+        pgKey: 'audit_outbox:double_fail_test',
+        persistRetryMs: 60_000,
+        flushIntervalMs: 60_000,
+        log: silentLog,
+        deliver: async (_entry, payload) => {
+          if (!pgOnline) throw new DeferredDelivery('bot offline');
+          pgDelivered.push(payload);
+        },
+      });
+      await pgOutbox2.ready();
+      assert.deepEqual(pgOutbox2.stats(), { pending: 1, dead: 0 }, 'recovered pending event from PostgreSQL');
+      pgOnline = true;
+      await pgOutbox2.flush({ force: true });
+      assert.deepEqual(pgDelivered, [{ msg: 'audit-pg-fallback' }]);
+      assert.deepEqual(pgOutbox2.stats(), { pending: 0, dead: 0 });
+      await pgOutbox2.stop();
+
+      // Case 3: primary fails, fallbackFile is null, and pgKey is null -> allPersistenceFailed is reported
+      // and delivery does NOT happen until durable persistence succeeds
+      const allFailInfos = [];
+      const blockedDeliveries = [];
+      const blocker3 = path.join(sandbox, 'blocked-case3');
+      fs.writeFileSync(blocker3, 'not a directory');
+      const recoverablePrimary = path.join(blocker3, 'audit-outbox.json');
+      const third = createAuditOutbox({
+        file: recoverablePrimary,
+        fallbackFile: null,
+        pgKey: null,
+        persistRetryMs: 60_000,
+        flushIntervalMs: 60_000,
+        log: silentLog,
+        onPersistError: (_err, info) => allFailInfos.push(info),
+        deliver: async (_entry, payload) => { blockedDeliveries.push(payload); },
+      });
+      third.enqueue({ channelKey: 'accessLogs', payload: { msg: 'audit-no-disk' } });
+      await wait(20);
+      await third.flush({ force: true });
+
+      assert.equal(blockedDeliveries.length, 0, 'must not attempt delivery before durable persistence succeeds');
+      assert.equal(third.persistStatus().dirty, true);
+      assert.equal(third.persistStatus().durablyQueued, false, 'must not treat event as durably queued when all persistence attempts fail');
+      assert.equal(third.persistStatus().unpersistedCount, 1);
+      assert.equal(third.persistStatus().allPersistenceFailed, true);
+      assert.equal(allFailInfos[0].allPersistenceFailed, true);
+
+      // Once storage recovers, flush() persists and delivers the retained event
+      fs.rmSync(blocker3, { force: true });
+      await third.flush({ force: true });
+      assert.deepEqual(blockedDeliveries, [{ msg: 'audit-no-disk' }]);
+      assert.equal(third.persistStatus().durablyQueued, true);
+      assert.equal(third.persistStatus().allPersistenceFailed, false);
+      third.stop();
+    } finally {
+      fs.rmSync(sandbox, { recursive: true, force: true });
+    }
+  });
 });

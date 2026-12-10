@@ -319,9 +319,33 @@ const discord = new Client({
     GatewayIntentBits.GuildVoiceStates,
   ],
 });
+const outboxAdminAlertCooldown = new Map();
+function alertAdminsOutboxPersistFailure(source, err, info) {
+  if (!info || !info.allPersistenceFailed) return;
+  const nowMs = Date.now();
+  const lastAlertMs = outboxAdminAlertCooldown.get(source) || 0;
+  if (nowMs - lastAlertMs < 60_000) return;
+  outboxAdminAlertCooldown.set(source, nowMs);
+
+  const errMsg = err?.message || String(err || 'unknown error');
+  console.error(`[ADMIN ALERT] [${source}] All persistence targets failed (${info.pendingCount} pending event(s) in memory only): ${errMsg}`);
+
+  try {
+    const alertsChannelId = typeof getPaymentAlertsChannelId === 'function' ? getPaymentAlertsChannelId() : '';
+    if (!alertsChannelId || !discord || typeof discord.isReady !== 'function' || !discord.isReady()) return;
+    discord.channels.fetch(alertsChannelId).then((alertChannel) => {
+      if (!alertChannel || typeof alertChannel.send !== 'function') return;
+      return alertChannel.send({
+        content: `🚨 **Audit Outbox Persistence Failure** (\`${source}\`)\nAll disk and database persistence targets failed. **${info.pendingCount}** event(s) currently exist in memory only and may be lost on restart.\nError: \`${errMsg.slice(0, 300)}\``,
+      });
+    }).catch(() => {});
+  } catch {}
+}
+
 const dbLogger = createDiscordDbLogger({
   discord,
   outboxFile: path.join(DATA_DIR, 'audit-outbox.json'),
+  onPersistError: (err, info) => alertAdminsOutboxPersistFailure('audit-outbox', err, info),
 });
 const RETURNING_VISIT_COOLDOWN_MS = 30 * 60 * 1000;
 
@@ -2615,6 +2639,7 @@ function getFulfillmentAlertOutbox() {
   }
   const outbox = createAuditOutbox({
     file: path.join(DATA_DIR, 'fulfillment-alerts-outbox.json'),
+    onPersistError: (err, info) => alertAdminsOutboxPersistFailure('fulfillment-alerts-outbox', err, info),
     deliver: async (_entry, payload) => {
       const alertsChannelId = getPaymentAlertsChannelId();
       if (!alertsChannelId) throw new DeferredDelivery('payment alerts channel not configured');

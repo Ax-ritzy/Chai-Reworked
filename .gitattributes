@@ -1,0 +1,21 @@
+# Exclude runtime data, secrets, caches, and local-only artifacts from git archive ZIPs
+.gitattributes export-ignore
+.gitignore export-ignore
+.env export-ignore
+node_modules/ export-ignore
+uploads/ export-ignore
+.ocr-cache/ export-ignore
+graphify-out/ export-ignore
+dist/ export-ignore
+sessions.json export-ignore
+users.json export-ignore
+orders.json export-ignore
+visitors.json export-ignore
+attempts.json export-ignore
+shop-config.json export-ignore
+audit-events.jsonl export-ignore
+audit-outbox.json export-ignore
+fulfillment-alerts-outbox.json export-ignore
+*.corrupt-* export-ignore
+*.tmp export-ignore
+eng.traineddata* export-ignore
